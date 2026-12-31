@@ -41,7 +41,7 @@ function safeDetail(value) {
     .replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
 }
 
-function depositDiagnostic(provider, raw, { reason, status, stage = 'confirmation', httpStatus, initiationStatus } = {}) {
+function depositDiagnostic(provider, raw, { reason, status, stage = 'confirmation', httpStatus, initiationStatus, accountReference, providerReference } = {}) {
   const effectiveStage = initiationStatus === 'rejected' ? 'submission' : stage;
   const records = [raw?.response, raw?.data?.response, raw?.data, raw?.Body?.stkCallback, raw?.stkCallback, raw?.error, raw].filter(row => row && typeof row === 'object');
   const fields = ['ResultDesc', 'resultDesc', 'ResultDescription', 'resultDescription', 'status_reason', 'statusReason', 'status_message', 'statusMessage', 'failure_reason', 'failureReason', 'errorMessage', 'error_message', 'error_desc', 'errorDesc', 'reason', 'description', 'ResponseDescription', 'responseDescription', 'detail', 'details', 'message', 'error', 'errors'];
@@ -49,9 +49,13 @@ function depositDiagnostic(provider, raw, { reason, status, stage = 'confirmatio
   const generic = /^(?:failed|error|mpesa_error|payment failed(?: or was cancelled on the phone| on the phone)?\.?|the payment prompt was rejected\. please try again later\.|the payment request could not be confirmed\. check with support before retrying\.)$/i;
   const details = [...new Set(options.filter(value => !generic.test(value)))];
   const text = details.join(' ').toLowerCase();
-  const rawCode = records.flatMap(row => [row.ResultCode, row.resultCode, row.errorCode, row.error_code, row.ResponseCode, row.responseCode, row.code])
-    .find(value => (typeof value === 'number' || typeof value === 'string') && /^[\w.-]{1,32}$/.test(String(value)) && String(value) !== '0');
-  const code = rawCode === undefined ? null : String(rawCode);
+  const rawCode = records.flatMap(row => [
+    row.ResultCode, row.resultCode, row.errorCode, row.error_code, row.ResponseCode, row.responseCode, row.code,
+    typeof row.error === 'string' && /^[A-Z][A-Z0-9_]{2,40}$/.test(row.error.trim()) ? row.error.trim() : undefined
+  ])
+    .find(value => (typeof value === 'number' || typeof value === 'string') && /^[\w.-]{1,40}$/.test(String(value)) && String(value) !== '0');
+  const activationRequired = records.some(row => row.activationRequired === true);
+  const code = rawCode === undefined ? (activationRequired ? 'ACTIVATION_REQUIRED' : null) : String(rawCode);
   const upperCode = code ? code.toUpperCase() : '';
   const events = [raw?.event, ...records.map(row => row.event)]
     .filter(value => typeof value === 'string')
@@ -66,10 +70,10 @@ function depositDiagnostic(provider, raw, { reason, status, stage = 'confirmatio
     && /service[\s_-]*(?:wallet|balance|token|credit)|merchant[\s_-]*(?:wallet|account|balance)|(?:pay ?hero|nexus(?: ?pay)?)[\s_-]*(?:wallet|balance|account|funds|tokens?)|stk[\s_-]*(?:fees?|credits?)|prompt[\s_-]*(?:fees?|credits?)|service[\s_-]*tokens?|token[\s_-]*balance|wallet[\s_-]*balance/.test(text))
     || (effectiveStage === 'submission' && (insufficientCode || insufficientText || /low[\s_-]+balance|top[\s_-]*up/.test(text)))) category = 'provider_funds';
   else if (/block|blacklist|restrict|suspend|too many (?:failed|unpaid|attempts|prompts)/.test(text) && /phone|number|customer|subscriber|recipient|msisdn|user|client|attempts|prompts|24 hours/.test(text)) category = 'customer_blocked';
-  else if (upperCode === 'ACCOUNT_DISABLED' || upperCode === 'ACTIVATION_REQUIRED' || (/block|blacklist|restrict|suspend|disabled|deactivated/.test(text) && /merchant|account|service|gateway|activation/.test(text))) category = 'provider_blocked';
+  else if (activationRequired || upperCode === 'ACCOUNT_DISABLED' || upperCode === 'ACTIVATION_REQUIRED' || (/block|blacklist|restrict|suspend|disabled|deactivated/.test(text) && /merchant|account|service|gateway|activation/.test(text))) category = 'provider_blocked';
   else if (effectiveStage !== 'submission' && (code === '1' || code === '01' || code === '2006' || insufficientCode || insufficientText)) category = 'customer_funds';
   else if (code === '2001' || /(?:wrong|incorrect|invalid) (?:m.?pesa )?pin|pin (?:is )?(?:wrong|incorrect|invalid|entered incorrectly)|initiator information is invalid/.test(text)) category = 'wrong_pin';
-  else if (code === '1025' || code === '1036' || /not (?:delivered|received|sent|reach)|did not (?:reach|receive)|cannot be reached|could not be reached|delivery failed|unable to (?:deliver|reach)|subscriber (?:unreachable|unavailable)|phone (?:unreachable|switched off|off)|sim toolkit|smsc ack timeout|error occurred while sending a push/.test(text)) category = 'not_delivered';
+  else if (code === '1025' || code === '1036' || /not (?:delivered|received|sent|reach)|did not (?:reach|receive)|cannot be reached|could not be reached|delivery failed|unable to (?:deliver|reach)|subscriber (?:unreachable|unavailable)|phone (?:unreachable|switched off|off)|sim toolkit|smsc ack timeout|error occurred while sending (?:a )?push/.test(text)) category = 'not_delivered';
   else if (/cancel(?:led|ed)(?: by (?:user|customer|subscriber)| on the phone)|user cancel|request cancelled/.test(text)) category = 'cancelled';
   else if (/timed?\s*out|expired|no response from|could not (?:get|obtain) a response/.test(text)) category = 'timed_out';
   else if (/invalid (?:m.?pesa |customer )?(?:phone|mobile|subscriber|msisdn)|not registered/.test(text)) category = 'invalid_phone';
@@ -99,8 +103,30 @@ function depositDiagnostic(provider, raw, { reason, status, stage = 'confirmatio
         : 'Cancelled, wrong PIN, insufficient funds, or timed out.')
   };
 
-  return { category, label: labels[category], provider: normalizedProvider,
-    code, detail: details[0] || fallbackDetails[category] || null };
+  const primaryDetail = details.find(value => value !== code) || details[0] || fallbackDetails[category] || null;
+  const diagnostic = {
+    category,
+    label: labels[category],
+    provider: normalizedProvider,
+    code,
+    detail: primaryDetail
+  };
+
+  if (normalizedProvider === 'nexuspay') {
+    const rawRef = accountReference || records.map(row => row.accountReference || row.account_reference).find(v => typeof v === 'string' && v.trim());
+    const nexusRef = typeof rawRef === 'string' && /^[A-Za-z0-9_-]{2,40}$/.test(rawRef.trim()) ? rawRef.trim() : null;
+    const rawTxId = records.map(row => row.id ?? row.transactionId).find(v => (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && /^\d{1,20}$/.test(v.trim())))
+      ?? (typeof providerReference === 'string' && /^\d{1,20}$/.test(providerReference.trim()) ? providerReference.trim() : null);
+    const nexusTxId = rawTxId !== undefined && rawTxId !== null ? String(rawTxId).trim() : null;
+    const nexusEvent = events[0]
+      || (effectiveStage === 'submission' ? 'rejected' : (cancelled ? 'payment.cancelled' : (status === 'failed' || records.some(row => String(row.status || '').toLowerCase() === 'failed') ? 'status_poll' : null)));
+    diagnostic.nexus_ref = nexusRef;
+    diagnostic.nexus_tx_id = nexusTxId;
+    diagnostic.nexus_event = nexusEvent;
+    diagnostic.nexus_stage = effectiveStage;
+  }
+
+  return diagnostic;
 }
 
 function transactionDepositDiagnostic(tx, now = Date.now()) {
@@ -119,12 +145,15 @@ function transactionDepositDiagnostic(tx, now = Date.now()) {
 
 async function adminTransactionDiagnostics(Deposit, transactions) {
   const needsLookup = transactions.filter(tx => tx.type === 'deposit' && tx.status === 'failed'
-    && (!tx.admin_deposit_diagnostic || ['unknown', 'reported'].includes(tx.admin_deposit_diagnostic.category)));
+    && (!tx.admin_deposit_diagnostic
+      || ['unknown', 'reported'].includes(tx.admin_deposit_diagnostic.category)
+      || (tx.admin_deposit_diagnostic.provider === 'nexuspay'
+        && (!tx.admin_deposit_diagnostic.nexus_ref || !tx.admin_deposit_diagnostic.nexus_event))));
   const result = new Map(transactions.map(tx => [tx.id, transactionDepositDiagnostic(tx)]));
   if (!needsLookup.length) return result;
 
   const linked = await Deposit.find({ transaction_id: { $in: needsLookup.map(tx => tx.id) }, status: 'failed' })
-    .select('transaction_id user_id provider initiation_status provider_status failure_reason callback_payload').lean();
+    .select('transaction_id user_id provider initiation_status provider_status failure_reason callback_payload account_reference provider_reference').lean();
   const byTransaction = new Map(linked.map(deposit => [deposit.transaction_id, deposit]));
   for (const tx of needsLookup) {
     const deposit = byTransaction.get(tx.id);
@@ -132,7 +161,9 @@ async function adminTransactionDiagnostics(Deposit, transactions) {
     result.set(tx.id, depositDiagnostic(deposit.provider, deposit.callback_payload, {
       reason: deposit.failure_reason || tx.failure_reason,
       status: deposit.provider_status || tx.status,
-      initiationStatus: deposit.initiation_status
+      initiationStatus: deposit.initiation_status,
+      accountReference: deposit.account_reference,
+      providerReference: deposit.provider_reference
     }));
   }
   return result;

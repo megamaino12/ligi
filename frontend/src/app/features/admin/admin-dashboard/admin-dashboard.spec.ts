@@ -920,6 +920,52 @@ describe('Admin dashboard live account management', () => {
     expect(component.getDepositDiagnosticTitle({
       category: 'customer_funds', label: 'Insufficient funds', provider: 'payhero', code: '1', detail: 'Balance is insufficient'
     })).toBe('Insufficient funds');
+    expect(component.getDepositDiagnosticTitle({
+      category: 'provider_blocked', label: 'Gateway restricted', provider: 'nexuspay', code: 'ACTIVATION_REQUIRED', detail: 'Activate a plan'
+    })).toBe('Nexus plan required');
+    expect(component.getDepositDiagnosticTitle({
+      category: 'rate_limit', label: 'Rate limited', provider: 'nexuspay', code: 'RATE_LIMITED', detail: 'Too many requests'
+    })).toBe('Nexus rate limited');
+    expect(component.getDepositDiagnosticTitle({
+      category: 'provider_error', label: 'Prompt rejected', provider: 'nexuspay', code: 'MPESA_ERROR', detail: 'Rejected'
+    })).toBe('Nexus push rejected');
+    expect(component.getNexusDiagnosticMeta({
+      category: 'customer_funds', label: 'Insufficient funds', provider: 'payhero', code: '1', detail: 'Balance is insufficient'
+    })).toBeNull();
+    expect(component.getNexusDiagnosticMeta({
+      category: 'unknown',
+      label: 'Failed on phone',
+      provider: 'nexuspay',
+      code: null,
+      detail: 'Fallback text',
+      nexus_ref: 'LIGI-4354',
+      nexus_tx_id: '183817',
+      nexus_event: 'payment.failed',
+      nexus_stage: 'confirmation'
+    })).toEqual({
+      sourceLabel: 'Nexus webhook: payment.failed',
+      ref: 'LIGI-4354',
+      txId: '183817',
+      code: null,
+      detail: null
+    });
+    expect(component.getNexusDiagnosticMeta({
+      category: 'provider_blocked',
+      label: 'Gateway restricted',
+      provider: 'nexuspay',
+      code: 'ACTIVATION_REQUIRED',
+      detail: 'Activate a plan to continue.',
+      nexus_ref: 'LIGI-4126',
+      nexus_tx_id: null,
+      nexus_event: 'rejected',
+      nexus_stage: 'submission'
+    })).toEqual({
+      sourceLabel: 'Nexus rejected push',
+      ref: 'LIGI-4126',
+      txId: null,
+      code: 'ACTIVATION_REQUIRED',
+      detail: 'Activate a plan to continue.'
+    });
 
     // Ordinary admins cannot add or remove claiming admin initials
     auth.currentUser$.next({ id: 2, username: 'ordinary-admin', balance: 0, role: 'admin' });

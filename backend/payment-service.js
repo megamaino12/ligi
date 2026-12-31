@@ -110,10 +110,21 @@ function createPaymentService({ models, env = process.env, gateways = createPaym
         let resolvedDiagnostic = null;
         let resolvedPayload = result.raw || null;
         if (!complete) {
-          const primaryDiag = result.adminDepositDiagnostic || depositDiagnostic(providerOf(deposit), result.raw,
-            { status: result.status, reason: result.reason, initiationStatus: deposit.initiation_status });
+          const diagContext = {
+            status: result.status,
+            reason: result.reason,
+            initiationStatus: deposit.initiation_status,
+            accountReference: deposit.account_reference,
+            providerReference: deposit.provider_reference
+          };
+          const primaryDiag = result.adminDepositDiagnostic || depositDiagnostic(providerOf(deposit), result.raw, diagContext);
           if (deposit.callback_payload && typeof deposit.callback_payload === 'object') {
-            const priorDiag = depositDiagnostic(providerOf(deposit), deposit.callback_payload, { status: 'failed' });
+            const priorDiag = depositDiagnostic(providerOf(deposit), deposit.callback_payload, {
+              status: 'failed',
+              initiationStatus: deposit.initiation_status,
+              accountReference: deposit.account_reference,
+              providerReference: deposit.provider_reference
+            });
             if (isStrongerDiagnostic(priorDiag, primaryDiag)) {
               resolvedDiagnostic = priorDiag;
               resolvedPayload = {
@@ -182,24 +193,36 @@ function createPaymentService({ models, env = process.env, gateways = createPaym
   }
   async function enrichFailedDiagnostic(deposit, raw) {
     const provider = providerOf(deposit);
-    const diag = depositDiagnostic(provider, raw, { status: 'failed' });
-    if (!diag || diag.category === 'unknown') return null;
+    const diagOpts = {
+      status: 'failed',
+      initiationStatus: deposit.initiation_status,
+      accountReference: deposit.account_reference,
+      providerReference: deposit.provider_reference
+    };
+    const diag = depositDiagnostic(provider, raw, diagOpts);
     const existingDiag = deposit.callback_payload && typeof deposit.callback_payload === 'object'
-      ? depositDiagnostic(provider, deposit.callback_payload, { status: deposit.provider_status || 'failed' })
+      ? depositDiagnostic(provider, deposit.callback_payload, { ...diagOpts, status: deposit.provider_status || 'failed' })
       : null;
-    if (existingDiag && existingDiag.category !== 'unknown' && !isStrongerDiagnostic(diag, existingDiag)) {
+    const hasNewNexusWebhookMeta = provider === 'nexuspay'
+      && ((diag?.nexus_event && diag.nexus_event !== 'status_poll' && existingDiag?.nexus_event !== diag.nexus_event)
+        || (diag?.nexus_tx_id && !existingDiag?.nexus_tx_id));
+    if (!diag || (diag.category === 'unknown' && !hasNewNexusWebhookMeta)) return null;
+    if (existingDiag && existingDiag.category !== 'unknown' && !isStrongerDiagnostic(diag, existingDiag) && !hasNewNexusWebhookMeta) {
       return existingDiag;
     }
     const mergedPayload = {
       ...(deposit.callback_payload && typeof deposit.callback_payload === 'object' ? deposit.callback_payload : {}),
       ...raw
     };
+    const finalDiag = isStrongerDiagnostic(existingDiag, diag)
+      ? { ...existingDiag, ...(provider === 'nexuspay' ? { nexus_ref: diag.nexus_ref || existingDiag.nexus_ref, nexus_tx_id: diag.nexus_tx_id || existingDiag.nexus_tx_id, nexus_event: diag.nexus_event || existingDiag.nexus_event, nexus_stage: diag.nexus_stage || existingDiag.nexus_stage } : {}) }
+      : diag;
     await Deposit.updateOne({ id: deposit.id, status: 'failed' }, {
       $set: { callback_payload: mergedPayload, updated_at: new Date(now()) }
     });
     const alternatives = references(deposit);
     if (deposit.transaction_id) alternatives.unshift({ id: deposit.transaction_id });
-    if (!alternatives.length) return diag;
+    if (!alternatives.length) return finalDiag;
     const updatedTx = await Transaction.findOneAndUpdate(
       {
         user_id: deposit.user_id,
@@ -207,7 +230,7 @@ function createPaymentService({ models, env = process.env, gateways = createPaym
         status: 'failed',
         $or: alternatives
       },
-      { $set: { admin_deposit_diagnostic: diag } },
+      { $set: { admin_deposit_diagnostic: finalDiag } },
       { new: true }
     );
     if (updatedTx) {
@@ -218,7 +241,7 @@ function createPaymentService({ models, env = process.env, gateways = createPaym
         deposits: true
       });
     }
-    return diag;
+    return finalDiag;
   }
   async function refresh(deposit, callbackHint = null) {
     if (!deposit || deposit.status !== 'pending') return deposit;
@@ -341,8 +364,16 @@ function createPaymentService({ models, env = process.env, gateways = createPaym
       ...(user && deposit.status === 'completed' ? { balance: user.balance } : {}),
       failure_reason: deposit.failure_reason || null,
       reason: deposit.failure_reason || null,
-      admin_deposit_diagnostic: deposit.status === 'failed' && (!diagnostic || diagnostic.category === 'unknown')
-        ? depositDiagnostic(providerOf(deposit), deposit.callback_payload, { status: deposit.provider_status, reason: deposit.failure_reason }) : diagnostic
+      admin_deposit_diagnostic: deposit.status === 'failed'
+        && (!diagnostic || diagnostic.category === 'unknown'
+          || (providerOf(deposit) === 'nexuspay' && (!diagnostic.nexus_ref || !diagnostic.nexus_event)))
+        ? depositDiagnostic(providerOf(deposit), deposit.callback_payload, {
+          status: deposit.provider_status,
+          reason: deposit.failure_reason,
+          initiationStatus: deposit.initiation_status,
+          accountReference: deposit.account_reference,
+          providerReference: deposit.provider_reference
+        }) : diagnostic
     };
   }
   async function reconcilePending() {

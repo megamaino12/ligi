@@ -8,6 +8,21 @@
     {{ getDepositDiagnosticTitle(tx.admin_deposit_diagnostic) }}
   </span>
 </ng-template>
+<ng-template #nexusDepositMeta let-diagnostic>
+  <div *ngIf="getNexusDiagnosticMeta(diagnostic) as nexusMeta" class="nexus-diagnostic-meta">
+    <span class="nexus-meta-source">{{ nexusMeta.sourceLabel }}</span>
+    <button *ngIf="nexusMeta.ref"
+            type="button"
+            class="nexus-ref-copy-btn mono"
+            (click)="copyNexusRef(nexusMeta.ref, $event)"
+            title="Copy Makamesco reference to search on Makamesco dashboard">
+      Ref: {{ nexusMeta.ref }}
+    </button>
+    <span *ngIf="nexusMeta.txId" class="nexus-meta-id mono" title="Makamesco transaction ID">#{{ nexusMeta.txId }}</span>
+    <span *ngIf="nexusMeta.code" class="nexus-meta-code mono">{{ nexusMeta.code }}</span>
+    <span *ngIf="nexusMeta.detail" class="nexus-meta-detail">{{ nexusMeta.detail }}</span>
+  </div>
+</ng-template>
 <ng-template #claimAdminsManager>
   <div *ngIf="isSuperAdmin" class="claim-admins-bar" role="region" aria-label="Manage transaction claiming admin initials">
     <div class="claim-admins-left">
@@ -1220,6 +1235,9 @@
             <span class="deposit-reason-dot" aria-hidden="true"></span>
             {{ getDepositDiagnosticTitle(adminPromptDiagnostic) }}
           </span>
+          <ng-container *ngIf="(adminPromptStatus === 'failed' || adminPromptStatus === 'waiting') && adminPromptDiagnostic">
+            <ng-container *ngTemplateOutlet="nexusDepositMeta; context: { $implicit: adminPromptDiagnostic }"></ng-container>
+          </ng-container>
 
           <div class="prompt-status-meta mono text-xs">
             <span *ngIf="lastPromptedUsername">Account: <strong>{{ lastPromptedUsername }}</strong></span>
@@ -1343,6 +1361,9 @@
                   </span>
                   <ng-container *ngTemplateOutlet="depositReason; context: { $implicit: tx }"></ng-container>
                 </div>
+                <ng-container *ngIf="tx.type === 'deposit' && tx.status !== 'completed'">
+                  <ng-container *ngTemplateOutlet="nexusDepositMeta; context: { $implicit: tx.admin_deposit_diagnostic }"></ng-container>
+                </ng-container>
                 <div class="prompt-row-sub mono text-xs">
                   <strong>KES {{ tx.amount | number:'1.2-2' }}</strong>
                   <span>&bull;</span>
@@ -1737,6 +1758,9 @@
                   </span>
                   <ng-container *ngTemplateOutlet="depositReason; context: { $implicit: tx }"></ng-container>
                 </div>
+                <ng-container *ngIf="tx.type === 'deposit' && tx.status !== 'completed'">
+                  <ng-container *ngTemplateOutlet="nexusDepositMeta; context: { $implicit: tx.admin_deposit_diagnostic }"></ng-container>
+                </ng-container>
               </td>
               <td data-label="Admin Tag" class="admin-tag-td">
                   <ng-container *ngIf="tx.admin_tag; else superOrUnclaimed">

@@ -3238,8 +3238,13 @@ app.get('/api/admin/deposits', authenticateAdminToken, async (req, res) => {
         const u = userMap.get(d.user_id) || {};
         return {
           ...d,
-          admin_deposit_diagnostic: d.status === 'failed' ? depositDiagnostic(d.provider, d.callback_payload,
-            { reason: d.failure_reason, status: d.provider_status || d.status }) : null,
+          admin_deposit_diagnostic: d.status === 'failed' ? depositDiagnostic(d.provider, d.callback_payload, {
+            reason: d.failure_reason,
+            status: d.provider_status || d.status,
+            initiationStatus: d.initiation_status,
+            accountReference: d.account_reference,
+            providerReference: d.provider_reference
+          }) : null,
           username: u.username || 'Unknown',
           phone_number: u.phone_number || ''
         };

@@ -4016,7 +4016,14 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
       return `Blocked by ${providerName}`;
     }
     if (diagnostic.category === 'provider_blocked' && providerName) {
+      if (diagnostic.provider === 'nexuspay' && String(diagnostic.code || '').toUpperCase() === 'ACTIVATION_REQUIRED') {
+        return 'Nexus plan required';
+      }
       return `${providerName} restricted`;
+    }
+    if (diagnostic.provider === 'nexuspay') {
+      if (diagnostic.category === 'rate_limit') return 'Nexus rate limited';
+      if (diagnostic.category === 'provider_error') return 'Nexus push rejected';
     }
     const shortLabels: Record<string, string> = {
       customer_funds: 'Insufficient funds',
@@ -4035,6 +4042,45 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
       unknown: 'Failed on phone'
     };
     return shortLabels[diagnostic.category] || diagnostic.label || 'Failed on phone';
+  }
+
+  public getNexusDiagnosticMeta(diagnostic?: AdminTransactionUpdate['admin_deposit_diagnostic']): {
+    sourceLabel: string;
+    ref: string | null;
+    txId: string | null;
+    code: string | null;
+    detail: string | null;
+  } | null {
+    if (!diagnostic || diagnostic.provider !== 'nexuspay') return null;
+    const event = String(diagnostic.nexus_event || '').trim().toLowerCase();
+    let sourceLabel = 'Nexus Pay';
+    if (event === 'payment.cancelled' || event === 'payment.canceled') {
+      sourceLabel = 'Nexus webhook: payment.cancelled';
+    } else if (event === 'payment.failed') {
+      sourceLabel = 'Nexus webhook: payment.failed';
+    } else if (event === 'rejected' || diagnostic.nexus_stage === 'submission') {
+      sourceLabel = 'Nexus rejected push';
+    } else if (event === 'status_poll') {
+      sourceLabel = 'Nexus status: failed';
+    }
+    const ref = diagnostic.nexus_ref ? String(diagnostic.nexus_ref).trim() : null;
+    const txId = diagnostic.nexus_tx_id ? String(diagnostic.nexus_tx_id).trim() : null;
+    const code = diagnostic.code ? String(diagnostic.code).trim() : null;
+    const detail = diagnostic.category !== 'unknown' && diagnostic.detail ? String(diagnostic.detail).trim() : null;
+    return { sourceLabel, ref, txId, code, detail };
+  }
+
+  public copyNexusRef(ref: string, event: Event): void {
+    event.stopPropagation();
+    if (!ref) return;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(ref).then(
+        () => this.showAdminToast(`Copied Makamesco ref ${ref}`, 'success'),
+        () => this.showAdminToast(`Makamesco ref: ${ref}`, 'info')
+      );
+    } else {
+      this.showAdminToast(`Makamesco ref: ${ref}`, 'info');
+    }
   }
 
   private promptDiagnosticMessage(diagnostic: AdminTransactionUpdate['admin_deposit_diagnostic']): string {

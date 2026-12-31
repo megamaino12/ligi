@@ -543,4 +543,36 @@ test('Nexus Pay webhooks verify signatures when configured and preserve cancella
   // Player status endpoint never leaks admin diagnostics
   const player2 = await f2.request('post', '/api/mpesa/stk-status', { checkoutRequestId: started2.checkoutRequestId });
   assert.equal(player2.body.admin_deposit_diagnostic, undefined);
+
+  // Case 3: Nexus payment.failed webhook arriving after polling preserves Makamesco tx ID, ref, and webhook event
+  const f3 = fixture();
+  await f3.service.switchGateway('nexuspay', 1);
+  const started3 = await f3.start();
+  const dep3 = f3.latest();
+  f3.results.set(dep3.id, {
+    status: 'failed',
+    reason: 'Payment failed on the phone.',
+    raw: { status: 'failed', amount: '199', phoneNumber: '254712345678', mpesaReceiptNumber: null }
+  });
+  await f3.request('post', '/api/mpesa/stk-status', { checkoutRequestId: started3.checkoutRequestId });
+  assert.equal([...f3.stores.transactions.values()][0].admin_deposit_diagnostic.nexus_event, 'status_poll');
+
+  await f3.service.nexusWebhook({
+    headers: { 'x-webhook-event': 'payment.failed' },
+    body: {
+      event: 'payment.failed',
+      data: {
+        id: 183817,
+        checkoutRequestId: started3.checkoutRequestId,
+        accountReference: dep3.account_reference,
+        status: 'failed',
+        amount: '199',
+        phoneNumber: '254712345678'
+      }
+    }
+  });
+  const tx3 = [...f3.stores.transactions.values()][0];
+  assert.equal(tx3.admin_deposit_diagnostic.nexus_event, 'payment.failed');
+  assert.equal(tx3.admin_deposit_diagnostic.nexus_tx_id, '183817');
+  assert.equal(tx3.admin_deposit_diagnostic.nexus_ref, dep3.account_reference);
 });

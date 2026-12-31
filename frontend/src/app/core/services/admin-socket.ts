@@ -144,6 +144,10 @@ export interface AdminDepositDiagnostic {
   provider: 'payhero' | 'nexuspay' | null;
   code: string | null;
   detail: string | null;
+  nexus_ref?: string | null;
+  nexus_tx_id?: string | null;
+  nexus_event?: string | null;
+  nexus_stage?: 'submission' | 'confirmation' | null;
 }
 
 export interface AdminTransactionUpdate {

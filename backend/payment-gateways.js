@@ -99,7 +99,13 @@ function createPaymentGateways({ http = axios, env = process.env } = {}) {
       const rawError = cause.response?.data ?? response?.data ?? null;
       failure.providerRaw = rawError;
       failure.adminDepositDiagnostic = depositDiagnostic(provider, rawError,
-        { stage: 'submission', httpStatus, status: failure.definitive ? 'failed' : 'pending' });
+        {
+          stage: 'submission',
+          httpStatus,
+          status: failure.definitive ? 'failed' : 'pending',
+          accountReference: deposit.account_reference,
+          providerReference: deposit.provider_reference
+        });
       throw failure;
     }
   }
