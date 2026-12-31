@@ -54,10 +54,10 @@ export class PlayerDashboardComponent implements OnInit, OnDestroy {
   readonly betNotice = signal<string | null>(null);
   readonly depositNotice = signal<string | null>(null);
   readonly isDepositing = signal(false);
-  readonly minimumDeposit = signal(199);
+  readonly minimumDeposit = signal(499);
 
   stake = 20;
-  depositAmount = 199;
+  depositAmount = 499;
   depositPhone = '';
   betslipCode = '';
 

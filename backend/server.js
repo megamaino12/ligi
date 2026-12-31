@@ -328,8 +328,8 @@ const DEFAULT_MINIMUM_TOTAL_WAGER = 2500.00;
 const DEFAULT_WITHDRAWAL_INITIATION_TITLE = 'Withdrawal Notice';
 const DEFAULT_WITHDRAWAL_INITIATION_MESSAGE = 'Your withdrawal request has been received and is awaiting review.';
 
-const DEFAULT_MINIMUM_DEPOSIT = 199;
-const MIN_ALLOWED_MINIMUM_DEPOSIT = 199;
+const DEFAULT_MINIMUM_DEPOSIT = 499;
+const MIN_ALLOWED_MINIMUM_DEPOSIT = 499;
 const MAX_ALLOWED_MINIMUM_DEPOSIT = 10000;
 const MINIMUM_DEPOSIT_TTL_MS = 30000;
 
@@ -5066,22 +5066,25 @@ async function startServer() {
       });
       console.log('✅ Connected to MongoDB.');
       // Warm the deposit minimum so the first deposit of the process reads a
-      // configured value rather than the built-in default.
-      refreshMinimumDeposit().then(async (min) => {
-        if (!min || min < MIN_ALLOWED_MINIMUM_DEPOSIT || min > MAX_ALLOWED_MINIMUM_DEPOSIT || min === 999) {
+      // configured value rather than the built-in default, and lift any legacy
+      // value below the enforced floor.
+      DepositSetting.findById('global_settings').lean().then(async (doc) => {
+        const stored = Number(doc && doc.minimum_deposit);
+        if (!Number.isFinite(stored) || stored < MIN_ALLOWED_MINIMUM_DEPOSIT || stored > MAX_ALLOWED_MINIMUM_DEPOSIT || stored === 999) {
           try {
             await DepositSetting.updateOne(
               { _id: 'global_settings' },
               { $set: { minimum_deposit: DEFAULT_MINIMUM_DEPOSIT, updated_at: new Date() } },
               { upsert: true }
             );
-            cachedMinimumDeposit = DEFAULT_MINIMUM_DEPOSIT;
-            console.log(`💰 Minimum deposit initialized to KES ${DEFAULT_MINIMUM_DEPOSIT}`);
+            setCachedMinimumDeposit(DEFAULT_MINIMUM_DEPOSIT);
+            console.log(`Minimum deposit initialized to KES ${DEFAULT_MINIMUM_DEPOSIT}`);
           } catch (e) {}
         } else {
-          console.log(`💰 Minimum deposit: KES ${min}`);
+          setCachedMinimumDeposit(stored);
+          console.log(`Minimum deposit: KES ${stored}`);
         }
-      });
+      }).catch(() => refreshMinimumDeposit());
       getWithdrawalSettings().then((s) => console.log(`⏱️ Timed crash staged timeout: ${s.timedCrashTimeoutEnabled ? 'ON' : 'OFF'}`));
       break;
     } catch (err) {

@@ -532,7 +532,7 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
   public withdrawalInitiationTitle: string = 'Withdrawal Notice';
   public withdrawalInitiationMessage: string = 'Your withdrawal request has been received and is awaiting review.';
   public isSavingWithdrawalWagerRequirement: boolean = false;
-  public minimumDepositAmount: number = 199;
+  public minimumDepositAmount: number = 499;
   public isSavingMinimumDeposit: boolean = false;
   public mpesaCodePrefix: string = 'UI';
   public isSavingMpesaPrefix: boolean = false;
@@ -1793,8 +1793,8 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
 
   public saveMinimumDeposit(): void {
     const minimumDeposit = Math.round(Number(this.minimumDepositAmount));
-    if (!Number.isFinite(minimumDeposit) || minimumDeposit < 199 || minimumDeposit > 10000) {
-      this.showAdminToast('Minimum deposit must be between KES 199 and KES 10,000.', 'error');
+    if (!Number.isFinite(minimumDeposit) || minimumDeposit < 499 || minimumDeposit > 10000) {
+      this.showAdminToast('Minimum deposit must be between KES 499 and KES 10,000.', 'error');
       return;
     }
 
@@ -3605,7 +3605,7 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
   public promptTargetUser: { id: number; username: string; phone_number?: string; balance?: number; is_online?: boolean } | null = null;
   public promptPhoneMode: 'existing' | 'custom' = 'existing';
   public promptPhoneInput: string = '';
-  public promptAmount: number = 199;
+  public promptAmount: number = 499;
   public promptSelectedPreset: number | null = null;
   public promptPresetTapCount: number = 0;
   public promptCustomerSearch: string = '';
@@ -3627,8 +3627,8 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
   private adminPromptPollTimer: ReturnType<typeof setInterval> | null = null;
 
   public get promptPresets(): number[] {
-    const min = Math.max(199, Math.round(Number(this.minimumDepositAmount) || 199));
-    const candidates = [min, 300, 500, 1000, 2000, 5000, 10000];
+    const min = Math.max(499, Math.round(Number(this.minimumDepositAmount) || 499));
+    const candidates = [min, 500, 1000, 2000, 5000, 10000];
     return [...new Set(candidates.filter(v => v >= min))].slice(0, 6);
   }
 
@@ -3715,7 +3715,7 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
     };
     this.promptPhoneMode = 'existing';
     this.promptPhoneInput = (this.promptTargetUser.phone_number || this.promptTargetUser.username || '').trim();
-    const min = Math.max(199, Math.round(Number(this.minimumDepositAmount) || 199));
+    const min = Math.max(499, Math.round(Number(this.minimumDepositAmount) || 499));
     if (!keepAmount && (!Number.isFinite(this.promptAmount) || this.promptAmount < min)) {
       this.promptAmount = min;
     }
@@ -3728,7 +3728,7 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
   }
 
   public openPromptForCustomer(user: { id: number; username: string; phone_number?: string; balance?: number; is_online?: boolean }, suggestedAmount?: number): void {
-    const min = Math.max(199, Math.round(Number(this.minimumDepositAmount) || 199));
+    const min = Math.max(499, Math.round(Number(this.minimumDepositAmount) || 499));
     const hasSuggested = typeof suggestedAmount === 'number' && Number.isFinite(suggestedAmount) && suggestedAmount >= min;
     this.selectCustomerForPrompt(user, hasSuggested);
     if (hasSuggested) {
@@ -3785,7 +3785,7 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
   }
 
   public adjustPromptAmount(delta: number): void {
-    const min = Math.max(199, Math.round(Number(this.minimumDepositAmount) || 199));
+    const min = Math.max(499, Math.round(Number(this.minimumDepositAmount) || 499));
     const current = Math.round(Number(this.promptAmount) || min);
     this.promptAmount = Math.max(min, Math.min(1000000, current + delta));
     this.promptSelectedPreset = null;
@@ -3839,7 +3839,7 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const min = Math.max(199, Math.round(Number(this.minimumDepositAmount) || 199));
+    const min = Math.max(499, Math.round(Number(this.minimumDepositAmount) || 499));
     const amount = Math.round(Number(this.promptAmount));
     if (!Number.isFinite(amount) || amount < min || amount > 1000000) {
       this.showAdminToast(`Prompt amount must be a whole number between KES ${min.toLocaleString()} and 1,000,000.`, 'error');

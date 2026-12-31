@@ -830,7 +830,7 @@ describe('Admin dashboard live account management', () => {
       activeGateway: 'payhero',
       gateways: [{ id: 'payhero', name: 'PayHero', configured: true }, { id: 'nexuspay', name: 'Nexus Pay', configured: true }]
     });
-    http.expectOne(r => r.url.endsWith('/api/admin/deposit-settings')).flush({ minimum_deposit: 199 });
+    http.expectOne(r => r.url.endsWith('/api/admin/deposit-settings')).flush({ minimum_deposit: 499 });
     http.expectOne(r => r.url.endsWith('/api/admin/payhero/balance')).flush({
       configured: true, balance: 450, accountId: 12571, updatedAt: '2026-11-21T12:00:00.000Z'
     });

@@ -358,7 +358,7 @@ export class AuthService {
   // The minimum deposit is admin-configurable, so the client reads the live
   // value instead of hardcoding it. Cached for the page so the deposit modal
   // opens instantly; the server enforces the real rule either way.
-  public readonly minimumDeposit$ = new BehaviorSubject<number>(199);
+  public readonly minimumDeposit$ = new BehaviorSubject<number>(499);
   private minimumDepositLoaded = false;
   private minimumDepositInFlight = false;
 
@@ -375,7 +375,7 @@ export class AuthService {
     ).subscribe({
       next: res => {
         const value = Number(res?.minimum_deposit);
-        if (Number.isFinite(value) && value >= 199 && value <= 10000) {
+        if (Number.isFinite(value) && value >= 499 && value <= 10000) {
           this.minimumDeposit$.next(value);
           this.minimumDepositLoaded = true;
         }

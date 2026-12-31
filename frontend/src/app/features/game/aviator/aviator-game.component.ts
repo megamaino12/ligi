@@ -209,12 +209,12 @@ export class AviatorGameComponent implements OnInit, AfterViewInit, OnDestroy {
   public isSendingWalletSupport = signal<boolean>(false);
   public walletSupportStatusMsg = signal<string | null>(null);
   public walletSupportMessages = signal<Array<{ sender: 'user' | 'admin'; sender_name?: string; text: string; created_at: string }>>([]);
-  public depositVal = signal<number>(199);
-  public minimumDeposit = signal<number>(199);
+  public depositVal = signal<number>(499);
+  public minimumDeposit = signal<number>(499);
   // The first pill is always the configured minimum; the rest are the standard
   // top-ups that still clear it, so no pill can offer an amount the server rejects.
   public depositPresets = computed<number[]>(() => {
-    const minimum = Math.max(199, this.minimumDeposit());
+    const minimum = Math.max(499, this.minimumDeposit());
     const candidates = [minimum, 500, 1000, 2000, 5000, 10000];
     const unique = Array.from(new Set(candidates.filter(val => val >= minimum && val <= 10000)));
     unique.sort((a, b) => a - b);
@@ -2769,7 +2769,7 @@ export class AviatorGameComponent implements OnInit, AfterViewInit, OnDestroy {
 
   public adjustDepositAmount(delta: number) {
     const current = this.depositVal() || 0;
-    const minimum = this.minimumDeposit() || 199;
+    const minimum = this.minimumDeposit() || 499;
     this.depositVal.set(Math.max(minimum, current + delta));
     // Deselect any preset when manually adjusting
     this.depositSelectedPreset.set(null);
