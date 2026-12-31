@@ -3191,17 +3191,13 @@ app.post('/api/admin/users/:id/withdrawal-popup', authenticateAdminToken, async 
       target_user_id: userId
     }).catch(logErr => console.warn('AdminLog error:', logErr.message));
 
-    setImmediate(() => emitRealtimeMutation({ action: 'user_withdrawal_popup_updated', userId, user: true, dashboard: true }));
-
-    if (user.has_custom_withdrawal_popup && (user.custom_withdrawal_title || user.custom_withdrawal_message)) {
-      io.to(`user_${user.id}`).emit('withdrawal_notification', {
-        id: Date.now(),
-        title: user.custom_withdrawal_title || 'Withdrawal Notice',
-        message: user.custom_withdrawal_message || '',
-        type: 'pending',
-        createdAt: new Date().toISOString()
-      });
-    }
+    setImmediate(() => emitRealtimeMutation({
+      action: 'user_withdrawal_popup_updated',
+      userId: user.id,
+      user: true,
+      dashboard: true,
+      notifyPlayer: false
+    }));
 
     return res.json({
       success: true,

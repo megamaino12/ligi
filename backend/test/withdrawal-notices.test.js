@@ -82,3 +82,45 @@ test('insufficient funds still stop the request before the configured withdrawal
   assert.equal(f.writes.some(row => row.collection === 'withdrawals'), false);
   assert.equal(f.user.balance, 0);
 });
+
+test('saving a personal withdrawal popup does not emit an immediate popup to the player', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../server.js'), 'utf8');
+  const route = source.slice(
+    source.indexOf('// Admin Set or Reset Personal Withdrawal Popup'),
+    source.indexOf('// Admin Deposits List')
+  );
+  const emittedToPlayer = [];
+  const realtimeEvents = [];
+  let handler;
+  vm.runInNewContext(route, {
+    app: { post(routePath, auth, action) { handler = action; } },
+    authenticateAdminToken() {},
+    User: {
+      findOneAndUpdate: (_query, { $set }) => ({
+        select: () => ({
+          lean: async () => ({ id: 7, username: 'player7', ...$set })
+        })
+      })
+    },
+    AdminLog: { create: async () => ({}) },
+    emitRealtimeMutation: event => realtimeEvents.push(event),
+    io: { to: room => ({ emit: (event, payload) => emittedToPlayer.push({ room, event, payload }) }) },
+    setImmediate: fn => fn(),
+    console
+  });
+
+  const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+  await handler({
+    params: { id: '7' },
+    user: { id: 1 },
+    body: { enabled: true, title: 'Verification Required', message: 'Complete verification before withdrawing.' }
+  }, res);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.success, true);
+  assert.equal(res.body.user.has_custom_withdrawal_popup, true);
+  assert.equal(res.body.user.custom_withdrawal_title, 'Verification Required');
+  assert.equal(emittedToPlayer.length, 0);
+  assert.equal(realtimeEvents.length, 1);
+  assert.equal(realtimeEvents[0].notifyPlayer, false);
+});
