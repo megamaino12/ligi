@@ -3902,6 +3902,7 @@ let adminRoundHistory = [];
 let bettingClosesAt = null;
 let connectedPlayerSockets = 0;
 let connectedUserCounts = new Map();
+const pendingCrashOverrides = new Map(); // Key: room (1|2|3) -> queued crashPoint set during crashed phase
 
 const secondaryRoomEngines = new Map(
   [2, 3].map((room) => [room, {
@@ -3971,7 +3972,7 @@ function getRoomsOverview() {
     room: 1,
     isPrimary: true,
     roundId: currentRound.id,
-    nextCrashPoint: currentRound.crashPoint,
+    nextCrashPoint: pendingCrashOverrides.has(1) ? pendingCrashOverrides.get(1) : currentRound.crashPoint,
     phase: gamePhase,
     multiplier: currentMultiplier,
     activeBets: Array.from(activeBets.values()).filter(bet => bet.room === 1).length
@@ -3982,7 +3983,7 @@ function getRoomsOverview() {
       room,
       isPrimary: false,
       roundId: engine.currentRound.id,
-      nextCrashPoint: engine.currentRound.crashPoint,
+      nextCrashPoint: pendingCrashOverrides.has(room) ? pendingCrashOverrides.get(room) : engine.currentRound.crashPoint,
       phase: engine.phase,
       multiplier: engine.multiplier,
       activeBets: Array.from(activeBets.values()).filter(bet => bet.room === room).length
@@ -3993,10 +3994,11 @@ function getRoomsOverview() {
 }
 
 function getAdminNextRoundPayload() {
+  const effectiveNextCrashPoint = pendingCrashOverrides.has(1) ? pendingCrashOverrides.get(1) : currentRound.crashPoint;
   return {
     roundId: currentRound.id,
     nextRoundId: currentRound.id,
-    nextCrashPoint: currentRound.crashPoint,
+    nextCrashPoint: effectiveNextCrashPoint,
     rooms: getRoomsOverview(),
     serverSeed: currentRound.serverSeed,
     hash: currentRound.hash,
@@ -4083,7 +4085,8 @@ async function loadRoundHistory() {
       .sort({ created_at: -1 })
       .limit(20)
       .lean();
-    roundHistory = rounds.map(r => parseFloat(r.crash_point)).reverse();
+    // Newest first so the latest crash (including admin-set signals) appears at the start of the history ribbon.
+    roundHistory = rounds.map(r => parseFloat(r.crash_point));
     if (roundHistory.length === 0) {
       roundHistory = [1.17, 2.98, 1.28, 3.03, 1.57, 1.46, 2.13, 1.72, 2.93, 1.00];
     }
@@ -4099,7 +4102,7 @@ async function loadSecondaryRoomHistories() {
         .sort({ created_at: -1 })
         .limit(20)
         .lean();
-      engine.history = rounds.map(r => parseFloat(r.crash_point)).reverse();
+      engine.history = rounds.map(r => parseFloat(r.crash_point));
       if (engine.history.length === 0) {
         engine.history = [1.05, 1.44, 2.36, 1.73, 1.21, 3.12, 1.08, 2.03, 1.54, 4.28];
       }
@@ -4169,7 +4172,11 @@ async function loadPreviousRoundSummary() {
 
 // Start Betting Phase for Room 1
 async function startBettingPhase() {
-  const { serverSeed, crashPoint, hash } = generateProvablyFairRound();
+  const generated = generateProvablyFairRound();
+  const hasQueuedOverride = pendingCrashOverrides.has(1);
+  const crashPoint = hasQueuedOverride ? pendingCrashOverrides.get(1) : generated.crashPoint;
+  if (hasQueuedOverride) pendingCrashOverrides.delete(1);
+  const { serverSeed, hash } = generated;
   
   try {
     const roundDoc = await GameRound.create({
@@ -4187,6 +4194,7 @@ async function startBettingPhase() {
   currentRound.serverSeed = serverSeed;
   currentRound.hash = hash;
   currentRound.crashPoint = crashPoint;
+  currentRound.isSignalOverride = hasQueuedOverride;
   currentRound.status = 'betting';
   currentRound.generatedAt = new Date().toISOString();
 
@@ -4305,7 +4313,10 @@ async function handleCrash() {
   currentMultiplier = currentRound.crashPoint;
 
   try {
-    await GameRound.updateOne({ id: currentRound.id }, { $set: { status: 'crashed' } });
+    await GameRound.updateOne(
+      { id: currentRound.id },
+      { $set: { status: 'crashed', crash_point: currentRound.crashPoint } }
+    );
   } catch (err) {}
 
   const lostBets = Array.from(activeBets.values()).filter(b => b.room === 1 && b.status === 'placed');
@@ -4314,14 +4325,15 @@ async function handleCrash() {
     Bet.updateOne({ id: bet.id }, { $set: { status: 'lost' } }).catch(() => {});
   }
 
-  roundHistory.push(currentRound.crashPoint);
-  if (roundHistory.length > 20) roundHistory.shift();
+  roundHistory.unshift(currentRound.crashPoint);
+  if (roundHistory.length > 20) roundHistory.pop();
 
   adminRoundHistory.unshift({
     roundId: currentRound.id,
     nextCrashPoint: currentRound.crashPoint,
     generatedAt: new Date().toISOString(),
-    status: 'Crashed'
+    status: 'Crashed',
+    isManualSignal: Boolean(currentRound.isSignalOverride)
   });
   if (adminRoundHistory.length > 20) adminRoundHistory.pop();
 
@@ -4361,7 +4373,11 @@ function startSecondaryBettingPhase(room, initialDelay = 0) {
   if (!engine) return;
 
   const run = async () => {
-    const { serverSeed, crashPoint, hash } = generateProvablyFairRound();
+    const generated = generateProvablyFairRound();
+    const hasQueuedOverride = pendingCrashOverrides.has(room);
+    const crashPoint = hasQueuedOverride ? pendingCrashOverrides.get(room) : generated.crashPoint;
+    if (hasQueuedOverride) pendingCrashOverrides.delete(room);
+    const { serverSeed, hash } = generated;
     try {
       const doc = await GameRound.create({
         room_number: room,
@@ -4377,6 +4393,7 @@ function startSecondaryBettingPhase(room, initialDelay = 0) {
     engine.currentRound.serverSeed = serverSeed;
     engine.currentRound.hash = hash;
     engine.currentRound.crashPoint = crashPoint;
+    engine.currentRound.isSignalOverride = hasQueuedOverride;
     engine.currentRound.status = 'betting';
     engine.phase = 'betting';
     engine.multiplier = 1.00;
@@ -4451,7 +4468,10 @@ async function handleSecondaryCrash(room) {
   engine.multiplier = engine.currentRound.crashPoint;
 
   try {
-    await GameRound.updateOne({ id: engine.currentRound.id }, { $set: { status: 'crashed' } });
+    await GameRound.updateOne(
+      { id: engine.currentRound.id },
+      { $set: { status: 'crashed', crash_point: engine.currentRound.crashPoint } }
+    );
   } catch (e) {}
 
   const lostBets = Array.from(activeBets.values()).filter(b => b.room === room && b.status === 'placed');
@@ -4460,8 +4480,8 @@ async function handleSecondaryCrash(room) {
     Bet.updateOne({ id: bet.id }, { $set: { status: 'lost' } }).catch(() => {});
   }
 
-  engine.history.push(engine.currentRound.crashPoint);
-  if (engine.history.length > 20) engine.history.shift();
+  engine.history.unshift(engine.currentRound.crashPoint);
+  if (engine.history.length > 20) engine.history.pop();
 
   io.to(playerRoomName(room)).emit('round_crashed', { crashPoint: engine.currentRound.crashPoint, roundId: engine.currentRound.id, room });
   io.to(playerRoomName(room)).emit('phase_update', { phase: 'crashed', multiplier: engine.currentRound.crashPoint, roundId: engine.currentRound.id, room });
@@ -4923,9 +4943,9 @@ adminNamespace.on('connection', (socket) => {
    */
   const resolveRoomRound = (value) => {
     const room = Number(value) || 1;
-    if (room === 1) return { room: 1, round: currentRound };
+    if (room === 1) return { room: 1, round: currentRound, phase: gamePhase };
     const engine = secondaryRoomEngines.get(room);
-    return engine ? { room, round: engine.currentRound } : null;
+    return engine ? { room, round: engine.currentRound, phase: engine.phase } : null;
   };
 
   socket.on('admin_override_crash_point', (data) => {
@@ -4938,13 +4958,27 @@ adminNamespace.on('connection', (socket) => {
       return;
     }
 
-    const { room, round } = resolved;
-    round.crashPoint = parseFloat(target.toFixed(2));
-    if (round.id) {
-      GameRound.updateOne({ id: round.id }, { $set: { crash_point: round.crashPoint } }).catch(() => {});
+    const { room, round, phase } = resolved;
+    const nextCrashPoint = parseFloat(target.toFixed(2));
+    const queuedForNextRound = phase === 'crashed' || round.status === 'crashed';
+    if (queuedForNextRound) {
+      pendingCrashOverrides.set(room, nextCrashPoint);
+    } else {
+      pendingCrashOverrides.delete(room);
+      round.crashPoint = nextCrashPoint;
+      round.isSignalOverride = true;
+      if (round.id) {
+        GameRound.updateOne({ id: round.id }, { $set: { crash_point: nextCrashPoint } }).catch(() => {});
+      }
     }
 
-    socket.emit('admin_override_confirmed', { crashPoint: round.crashPoint, room });
+    AdminLog.create({
+      admin_id: socket.user?.id || 1,
+      action: 'SET_CRASH_SIGNAL',
+      details: `Set Room ${room} crash signal to ${nextCrashPoint.toFixed(2)}x${queuedForNextRound ? ' (queued for next round)' : ` (Round #${round.id || '--'})`}`
+    }).catch(() => {});
+
+    socket.emit('admin_override_confirmed', { crashPoint: nextCrashPoint, room, queued: queuedForNextRound });
     adminNamespace.emit('admin_next_round', getAdminNextRoundPayload());
     adminNamespace.emit('admin_snapshot', getAdminSnapshot());
     emitAdminCurrentRound();
@@ -4957,14 +4991,24 @@ adminNamespace.on('connection', (socket) => {
       return;
     }
 
-    const { room, round } = resolved;
+    const { room, round, phase } = resolved;
+    pendingCrashOverrides.delete(room);
     const { serverSeed, crashPoint, hash } = generateProvablyFairRound();
-    round.crashPoint = crashPoint;
-    round.serverSeed = serverSeed;
-    round.hash = hash;
-    if (round.id) {
-      GameRound.updateOne({ id: round.id }, { $set: { crash_point: crashPoint, server_seed: serverSeed, hash } }).catch(() => {});
+    if (phase !== 'crashed' && round.status !== 'crashed') {
+      round.crashPoint = crashPoint;
+      round.serverSeed = serverSeed;
+      round.hash = hash;
+      round.isSignalOverride = false;
+      if (round.id) {
+        GameRound.updateOne({ id: round.id }, { $set: { crash_point: crashPoint, server_seed: serverSeed, hash } }).catch(() => {});
+      }
     }
+
+    AdminLog.create({
+      admin_id: socket.user?.id || 1,
+      action: 'RESET_CRASH_SIGNAL',
+      details: `Reset Room ${room} crash signal to Provably Fair (${crashPoint.toFixed(2)}x)`
+    }).catch(() => {});
 
     socket.emit('admin_override_confirmed', { crashPoint, room });
     adminNamespace.emit('admin_next_round', getAdminNextRoundPayload());
