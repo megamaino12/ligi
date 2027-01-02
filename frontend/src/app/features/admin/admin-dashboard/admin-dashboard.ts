@@ -106,6 +106,82 @@ export interface AdminLeaderboardData {
   leaderboard: AdminLeaderboardAdmin[];
 }
 
+export interface AdminWrappedBestDay {
+  date: string;
+  claimedCount: number;
+  totalVolume: number;
+}
+
+export interface AdminWrappedAdmin {
+  tag: AdminInitial;
+  name: string;
+  role: string;
+  badgeColor: string;
+  rank: number;
+  claimedCount: number;
+  totalVolume: number;
+  avgTicket: number;
+  maxTicket: number;
+  volumeSharePercent: number;
+  claimSharePercent: number;
+  daysActive: number;
+  daysLed: number;
+  daysLedSharePercent: number;
+  avgDailyClaims: number;
+  avgDailyVolume: number;
+  bestDay: AdminWrappedBestDay | null;
+}
+
+export interface AdminWrappedDailyLeader {
+  date: string;
+  totalClaims: number;
+  totalVolume: number;
+  leadingTag: AdminInitial;
+  leadingName: string;
+  leadingBadgeColor: string;
+  leadingClaims: number;
+  leadingVolume: number;
+  runnerUpTag: AdminInitial | null;
+  runnerUpClaims: number;
+  runnerUpVolume: number;
+  activeAdminsCount: number;
+}
+
+export interface AdminWrappedSingleDayRecord {
+  tag: AdminInitial;
+  name: string;
+  badgeColor: string;
+  date: string;
+  claimedCount: number;
+  totalVolume: number;
+}
+
+export interface AdminWrappedData {
+  success: boolean;
+  year: number;
+  active: boolean;
+  expiresAt: string;
+  serverTime: string;
+  remainingMs: number;
+  totalClaims?: number;
+  totalVolume?: number;
+  overallAvgTicket?: number;
+  activeDays?: number;
+  participatingAdminsCount?: number;
+  avgClaimsPerActiveDay?: number;
+  avgVolumePerActiveDay?: number;
+  firstClaimDate?: string | null;
+  lastClaimDate?: string | null;
+  topByVolume?: AdminWrappedAdmin | null;
+  topByClaims?: AdminWrappedAdmin | null;
+  topDailyLeader?: AdminWrappedAdmin | null;
+  bestSingleAdminDay?: AdminWrappedSingleDayRecord | null;
+  peakPlatformDay?: AdminWrappedDailyLeader | null;
+  admins?: AdminWrappedAdmin[];
+  topDailyPerformances?: AdminWrappedDailyLeader[];
+  recentDailyLeaders?: AdminWrappedDailyLeader[];
+}
+
 export interface AdminLog {
   id: number;
   action: string;
@@ -503,6 +579,18 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
   public leaderboardViewMode: 'today' | 'alltime' = 'today';
   private leaderboardPollTimer: any = null;
   private leaderboardRequest?: Subscription;
+
+  // 2026 Admin Wrapped State
+  public wrappedData: AdminWrappedData | null = null;
+  public wrappedLoading = false;
+  public wrappedDismissed = false;
+  public wrappedSlide: 0 | 1 | 2 = 0;
+  public wrappedDailyTab: 'top' | 'recent' = 'top';
+  public wrappedShowAllTable = false;
+  private wrappedRequest?: Subscription;
+  private wrappedExpiryTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly wrappedYear = 2026;
+  private readonly wrappedDismissStorageKey = 'admin_wrapped_2026_dismissed';
 
   // Active Users & Withdrawal Wager State
   public activeUsersList: ActiveUser[] = [];
@@ -1107,6 +1195,10 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
     this.fetchSupportTickets(true);
     this.leaderboardSelectedDate = this.getLeaderboardTodayString();
     this.fetchAdminLeaderboard();
+    this.loadWrappedDismissedState();
+    if (!this.wrappedDismissed) {
+      this.fetchAdminWrapped();
+    }
     this.leaderboardPollTimer = setInterval(() => {
       if (!this.destroyed && this.activeTab === 'monitor' && (typeof document === 'undefined' || !document.hidden)) {
         this.fetchAdminLeaderboard();
@@ -1132,6 +1224,8 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
     this.statsRequest?.unsubscribe();
     this.payHeroRequest?.unsubscribe();
     this.leaderboardRequest?.unsubscribe();
+    this.wrappedRequest?.unsubscribe();
+    if (this.wrappedExpiryTimer !== null) clearTimeout(this.wrappedExpiryTimer);
     this.promptCustomerSearchRequest?.unsubscribe();
     if (this.payHeroPollTimer !== null) clearInterval(this.payHeroPollTimer);
     if (this.leaderboardPollTimer !== null) clearInterval(this.leaderboardPollTimer);
@@ -3442,6 +3536,153 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
         this.cdr.markForCheck();
       }
     });
+  }
+
+  // 2026 Admin Wrapped Methods
+  private loadWrappedDismissedState(): void {
+    try {
+      this.wrappedDismissed = typeof localStorage !== 'undefined'
+        && localStorage.getItem(this.wrappedDismissStorageKey) === '1';
+    } catch {
+      this.wrappedDismissed = false;
+    }
+  }
+
+  public fetchAdminWrapped(): void {
+    const token = this.authService.getToken();
+    if (!token) return;
+    this.wrappedLoading = true;
+    this.cdr.markForCheck();
+
+    this.wrappedRequest?.unsubscribe();
+    this.wrappedRequest = this.http.get<AdminWrappedData>(
+      `${this.baseUrl}/api/admin/wrapped?year=${this.wrappedYear}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    ).pipe(
+      finalize(() => {
+        this.wrappedLoading = false;
+        this.cdr.markForCheck();
+      })
+    ).subscribe({
+      next: (res) => {
+        if (res && res.success) {
+          this.wrappedData = res;
+          this.scheduleWrappedExpiry(res.expiresAt);
+        }
+        this.cdr.markForCheck();
+      },
+      error: (err) => {
+        console.error('Failed to load 2026 admin wrapped:', err);
+        this.cdr.markForCheck();
+      }
+    });
+  }
+
+  private scheduleWrappedExpiry(expiresAtIso: string | null | undefined): void {
+    if (this.wrappedExpiryTimer !== null) {
+      clearTimeout(this.wrappedExpiryTimer);
+      this.wrappedExpiryTimer = null;
+    }
+    if (!expiresAtIso) return;
+    const expiryMs = new Date(expiresAtIso).getTime();
+    if (Number.isNaN(expiryMs)) return;
+    const remaining = expiryMs - Date.now();
+    if (remaining <= 0) {
+      if (this.wrappedData) {
+        this.wrappedData = { ...this.wrappedData, active: false, remainingMs: 0 };
+      }
+      return;
+    }
+    const maxTimeout = 2147483647;
+    if (remaining <= maxTimeout) {
+      this.wrappedExpiryTimer = setTimeout(() => {
+        this.wrappedExpiryTimer = null;
+        if (this.wrappedData) {
+          this.wrappedData = { ...this.wrappedData, active: false, remainingMs: 0 };
+        }
+        this.cdr.markForCheck();
+      }, remaining + 50);
+    }
+  }
+
+  public get isWrappedVisible(): boolean {
+    if (this.wrappedDismissed || !this.wrappedData || !this.wrappedData.active) return false;
+    if ((this.wrappedData.totalClaims ?? 0) <= 0) return false;
+    if (this.wrappedData.expiresAt) {
+      const expiryMs = new Date(this.wrappedData.expiresAt).getTime();
+      if (!Number.isNaN(expiryMs) && Date.now() > expiryMs) return false;
+    }
+    return true;
+  }
+
+  public setWrappedSlide(index: 0 | 1 | 2): void {
+    this.wrappedSlide = index;
+    this.wrappedShowAllTable = false;
+    this.cdr.markForCheck();
+  }
+
+  public stepWrappedSlide(delta: number): void {
+    const next = ((this.wrappedSlide + delta) % 3 + 3) % 3;
+    this.wrappedSlide = next as 0 | 1 | 2;
+    this.wrappedShowAllTable = false;
+    this.cdr.markForCheck();
+  }
+
+  public setWrappedDailyTab(tab: 'top' | 'recent'): void {
+    this.wrappedDailyTab = tab;
+    this.cdr.markForCheck();
+  }
+
+  public toggleWrappedFullTable(): void {
+    this.wrappedShowAllTable = !this.wrappedShowAllTable;
+    this.cdr.markForCheck();
+  }
+
+  public dismissWrapped(): void {
+    this.wrappedDismissed = true;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(this.wrappedDismissStorageKey, '1');
+      }
+    } catch {
+      // Ignore storage failures
+    }
+    this.cdr.markForCheck();
+  }
+
+  public getWrappedCountdownLabel(): string {
+    if (!this.wrappedData?.expiresAt) return 'Limited edition';
+    const remainingMs = new Date(this.wrappedData.expiresAt).getTime() - Date.now();
+    if (Number.isNaN(remainingMs) || remainingMs <= 0) return 'Ending soon';
+    const totalHours = Math.ceil(remainingMs / (60 * 60 * 1000));
+    if (totalHours >= 48) {
+      const days = Math.ceil(remainingMs / (24 * 60 * 60 * 1000));
+      return `Disappears in ${days}d`;
+    }
+    if (totalHours >= 1) {
+      return `Disappears in ${totalHours}h`;
+    }
+    return 'Disappears soon';
+  }
+
+  public formatWrappedDate(dateKey: string | null | undefined): string {
+    if (!dateKey) return '—';
+    const parts = String(dateKey).split('-').map(Number);
+    if (parts.length !== 3 || parts.some(Number.isNaN)) return dateKey;
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const monthName = months[parts[1] - 1] || String(parts[1]);
+    return `${monthName} ${parts[2]}, ${parts[0]}`;
+  }
+
+  public get wrappedTopThree(): AdminWrappedAdmin[] {
+    return (this.wrappedData?.admins || []).slice(0, 3);
+  }
+
+  public get wrappedDisplayedDailyLeaders(): AdminWrappedDailyLeader[] {
+    if (!this.wrappedData) return [];
+    return this.wrappedDailyTab === 'top'
+      ? (this.wrappedData.topDailyPerformances || [])
+      : (this.wrappedData.recentDailyLeaders || []);
   }
 
   // RSVG Admin Leadership Board Methods

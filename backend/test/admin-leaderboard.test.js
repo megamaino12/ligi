@@ -160,3 +160,113 @@ test('admin leaderboard excludes bets, payouts, withdrawals, adjustments, and hi
   assert.equal(adminS.rank, 1);
   assert.equal(adminR.rank, 2);
 });
+
+test('getAnnualWrapped(2026) accurately aggregates all claiming admins, daily leaders, and excludes staff and out-of-year records', async () => {
+  const mockTransactions = [
+    // Day 1 (2026-12-28 EAT): B leads with 15,000 (2 claims) vs L with 10,000 (3 claims) -> platform total 25,000 (5 claims)
+    { id: 1, user_id: 10, type: 'deposit', status: 'completed', amount: 8000, admin_tag: 'B', created_at: new Date('2026-12-28T06:00:00.000+03:00') },
+    { id: 2, user_id: 11, type: 'deposit', status: 'completed', amount: 7000, admin_tag: 'b', created_at: new Date('2026-12-28T14:00:00.000+03:00') },
+    { id: 3, user_id: 12, type: 'deposit', status: 'completed', amount: 4000, admin_tag: 'L', created_at: new Date('2026-12-28T09:00:00.000+03:00') },
+    { id: 4, user_id: 13, type: 'deposit', status: 'completed', amount: 3000, admin_tag: 'L', created_at: new Date('2026-12-28T11:00:00.000+03:00') },
+    { id: 5, user_id: 14, type: 'deposit', status: 'completed', amount: 3000, admin_tag: 'L', created_at: new Date('2026-12-28T18:00:00.000+03:00') },
+
+    // Day 2 (2026-12-29 EAT): S leads with 12,000 (2 claims) vs B with 5,000 (1 claim)
+    { id: 6, user_id: 15, type: 'deposit', status: 'completed', amount: 6000, admin_tag: 'S', created_at: new Date('2026-12-29T08:00:00.000+03:00') },
+    { id: 7, user_id: 16, type: 'deposit', status: 'completed', amount: 6000, admin_tag: 'S', created_at: new Date('2026-12-29T17:00:00.000+03:00') },
+    { id: 8, user_id: 17, type: 'deposit', status: 'completed', amount: 5000, admin_tag: 'B', created_at: new Date('2026-12-29T20:00:00.000+03:00') },
+
+    // Day 3 (2026-12-31 EAT late night — 23:30 EAT is 20:30 UTC, still 2026 in EAT): S leads with 9,000 (1 claim)
+    { id: 9, user_id: 18, type: 'deposit', status: 'completed', amount: 9000, admin_tag: 'S', created_at: new Date('2026-12-31T23:30:00.000+03:00') },
+
+    // Excluded records:
+    // 2027-01-01 00:10 EAT (2026-12-31T21:10:00Z -> MUST BE EXCLUDED from 2026)
+    { id: 10, user_id: 19, type: 'deposit', status: 'completed', amount: 99000, admin_tag: 'R', created_at: new Date('2027-01-01T00:10:00.000+03:00') },
+    // Staff account deposit (user_id 1 -> MUST BE EXCLUDED)
+    { id: 11, user_id: 1, type: 'deposit', status: 'completed', amount: 50000, admin_tag: 'S', created_at: new Date('2026-12-30T10:00:00.000+03:00') },
+    // Failed deposit & withdrawal (MUST BE EXCLUDED)
+    { id: 12, user_id: 20, type: 'deposit', status: 'failed', amount: 10000, admin_tag: 'S', created_at: new Date('2026-12-30T11:00:00.000+03:00') },
+    { id: 13, user_id: 20, type: 'withdrawal', status: 'completed', amount: 10000, admin_tag: 'S', created_at: new Date('2026-12-30T12:00:00.000+03:00') },
+    // Untyped / blank admin_tag (MUST BE EXCLUDED)
+    { id: 14, user_id: 20, type: 'deposit', status: 'completed', amount: 10000, admin_tag: '', created_at: new Date('2026-12-30T12:00:00.000+03:00') }
+  ];
+
+  const models = {
+    User: {
+      find: () => ({
+        select: () => ({
+          lean: async () => [{ id: 1 }]
+        })
+      })
+    },
+    Transaction: {
+      find: () => ({
+        select: () => ({
+          lean: async () => mockTransactions
+        })
+      })
+    }
+  };
+
+  const service = createAdminLeaderboard(models, { now: () => new Date('2027-01-02T13:00:00.000+03:00') });
+  const wrapped = await service.getAnnualWrapped(2026);
+
+  assert.equal(wrapped.success, true);
+  assert.equal(wrapped.year, 2026);
+  assert.equal(wrapped.active, true);
+  assert.equal(wrapped.totalClaims, 9);
+  assert.equal(wrapped.totalVolume, 51000);
+  assert.equal(wrapped.overallAvgTicket, Math.round(51000 / 9));
+  assert.equal(wrapped.activeDays, 3);
+  assert.equal(wrapped.participatingAdminsCount, 3);
+  assert.equal(wrapped.firstClaimDate, '2026-12-28');
+  assert.equal(wrapped.lastClaimDate, '2026-12-31');
+
+  // Volume leader: S (21,000) > B (20,000) > L (10,000)
+  assert.equal(wrapped.topByVolume.tag, 'S');
+  assert.equal(wrapped.topByVolume.totalVolume, 21000);
+  assert.equal(wrapped.topByVolume.claimedCount, 3);
+
+  // Daily leader: S led 2 days (Dec 29 & Dec 31), B led 1 day (Dec 28), L led 0 days
+  assert.equal(wrapped.topDailyLeader.tag, 'S');
+  assert.equal(wrapped.topDailyLeader.daysLed, 2);
+
+  // Claim count tie (S=3, B=3, L=3) -> broken by totalVolume desc -> S
+  assert.equal(wrapped.topByClaims.tag, 'S');
+
+  // Biggest single admin day: B on 2026-12-28 with 15,000 KES (2 claims)
+  assert.equal(wrapped.bestSingleAdminDay.tag, 'B');
+  assert.equal(wrapped.bestSingleAdminDay.date, '2026-12-28');
+  assert.equal(wrapped.bestSingleAdminDay.totalVolume, 15000);
+  assert.equal(wrapped.bestSingleAdminDay.claimedCount, 2);
+
+  // Peak platform day: 2026-12-28 with 25,000 KES (5 claims), led by B
+  assert.equal(wrapped.peakPlatformDay.date, '2026-12-28');
+  assert.equal(wrapped.peakPlatformDay.totalVolume, 25000);
+  assert.equal(wrapped.peakPlatformDay.totalClaims, 5);
+  assert.equal(wrapped.peakPlatformDay.leadingTag, 'B');
+
+  assert.equal(wrapped.topDailyPerformances.length, 3);
+  assert.equal(wrapped.topDailyPerformances[0].date, '2026-12-28');
+  assert.equal(wrapped.recentDailyLeaders[0].date, '2026-12-31');
+});
+
+test('getAnnualWrapped(2026) automatically expires and stops querying after seasonal end date', async () => {
+  let queried = false;
+  const models = {
+    Transaction: {
+      find: () => {
+        queried = true;
+        return { select: () => ({ lean: async () => [] }) };
+      }
+    }
+  };
+
+  const service = createAdminLeaderboard(models, { now: () => new Date('2027-01-16T00:00:01.000+03:00') });
+  const wrapped = await service.getAnnualWrapped(2026);
+
+  assert.equal(wrapped.success, true);
+  assert.equal(wrapped.year, 2026);
+  assert.equal(wrapped.active, false);
+  assert.equal(wrapped.remainingMs, 0);
+  assert.equal(queried, false);
+});

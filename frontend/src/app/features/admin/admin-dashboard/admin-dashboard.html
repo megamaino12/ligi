@@ -86,6 +86,299 @@
 <div class="topbar-left"><button type="button" class="menu-toggle" (click)="toggleMobileMenu()" [attr.aria-expanded]="mobileMenuOpen" aria-controls="admin-navigation" aria-label="Toggle navigation"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="topbar-breadcrumb"><span>Workspace</span><span class="breadcrumb-divider">/</span><strong>{{ tabLabels[activeTab] }}</strong></div></div>
 <div class="topbar-actions"><button type="button" class="staged-timeout-toggle-btn" [class.is-active]="isTimedCrashTimeoutEnabled" (click)="toggleTimedCrashTimeout()" [disabled]="isTogglingTimedCrashTimeout" [attr.aria-pressed]="isTimedCrashTimeoutEnabled" [attr.aria-label]="'Timed Crash Timeout ' + (isTimedCrashTimeoutEnabled ? 'ON' : 'OFF')" title="Timed Crash Timeout: Block cashouts with 'staged timed out'"><svg class="timeout-topbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 6 12 12 15 15"/></svg><span class="timeout-pulse-dot" [class.is-active]="isTimedCrashTimeoutEnabled"></span><span class="timeout-btn-text"><span class="timeout-full-label">Timeout: </span><strong class="timeout-state-word">{{ isTimedCrashTimeoutEnabled ? 'ON' : 'OFF' }}</strong></span></button><button type="button" class="action-btn outline-sm admin-pin-button" (click)="openPinDialog()" [attr.aria-label]="adminPin.tag ? 'Switch admin PIN identity' : 'Unlock my clients'">{{ adminPin.tag ? 'Admin ' + adminPin.tag : 'Unlock my clients' }}</button><button *ngIf="adminPin.tag" type="button" class="action-btn outline-sm" (click)="lockAdminPin()">Lock</button><span class="connection-pill" [class.connected]="isConnected$ | async" role="status"><span class="indicator-dot"></span>{{ (isConnected$ | async) ? 'Live sync' : 'Reconnecting' }}</span><button type="button" class="sanitized-toggle-btn" [class.is-sanitized]="sanitizedMode.isSanitizedMode()" (click)="toggleSanitizedMode()" [attr.aria-pressed]="sanitizedMode.isSanitizedMode()" title="Toggle sanitized view"><svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m8 12 3 3 5-6"/></svg><span class="view-mode-label">Sanitized view</span><span class="sanitized-pill-indicator"></span></button><button type="button" class="topbar-logout" (click)="logout()" aria-label="Sign out" title="Sign out"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4m7 2 5 5-5 5m5-5H9"/></svg></button></div>
 </header><div class="admin-workspace" id="admin-content" tabindex="-1">
+<!-- 2026 ADMIN CLAIMS WRAPPED HERO (TOP OF OVERVIEW ONLY, AUTO-EXPIRES) -->
+<section
+  class="admin-wrapped-banner"
+  *ngIf="activeTab === 'monitor' && isWrappedVisible && wrappedData as wrapped"
+  aria-label="2026 Admin Claims Wrapped">
+  <div class="wrapped-aurora" aria-hidden="true"></div>
+
+  <!-- Story Progress Bars -->
+  <div class="wrapped-progress-track" role="tablist" aria-label="2026 Wrapped sections">
+    <button type="button" class="wrapped-progress-seg" [class.active]="wrappedSlide === 0 && !wrappedShowAllTable" [class.done]="wrappedSlide > 0 && !wrappedShowAllTable" (click)="setWrappedSlide(0)" role="tab" [attr.aria-selected]="wrappedSlide === 0 && !wrappedShowAllTable">
+      <span class="wrapped-progress-fill"></span>
+    </button>
+    <button type="button" class="wrapped-progress-seg" [class.active]="wrappedSlide === 1 && !wrappedShowAllTable" [class.done]="wrappedSlide > 1 && !wrappedShowAllTable" (click)="setWrappedSlide(1)" role="tab" [attr.aria-selected]="wrappedSlide === 1 && !wrappedShowAllTable">
+      <span class="wrapped-progress-fill"></span>
+    </button>
+    <button type="button" class="wrapped-progress-seg" [class.active]="wrappedSlide === 2 && !wrappedShowAllTable" (click)="setWrappedSlide(2)" role="tab" [attr.aria-selected]="wrappedSlide === 2 && !wrappedShowAllTable">
+      <span class="wrapped-progress-fill"></span>
+    </button>
+  </div>
+
+  <!-- Top Bar -->
+  <header class="wrapped-topbar">
+    <div class="wrapped-brand">
+      <span class="wrapped-year-pill">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4L12 2z"/>
+        </svg>
+        {{ wrapped.year }} ADMIN WRAPPED
+      </span>
+      <span class="wrapped-range-pill" *ngIf="wrapped.firstClaimDate && wrapped.lastClaimDate">
+        {{ formatWrappedDate(wrapped.firstClaimDate) }} &ndash; {{ formatWrappedDate(wrapped.lastClaimDate) }}
+      </span>
+      <span class="wrapped-expiry-pill">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>
+        </svg>
+        {{ getWrappedCountdownLabel() }}
+      </span>
+    </div>
+
+    <div class="wrapped-controls">
+      <div class="wrapped-slide-pills">
+        <button type="button" class="wrapped-pill-btn" [class.active]="wrappedSlide === 0 && !wrappedShowAllTable" (click)="setWrappedSlide(0)">Totals</button>
+        <button type="button" class="wrapped-pill-btn" [class.active]="wrappedSlide === 1 && !wrappedShowAllTable" (click)="setWrappedSlide(1)">Leading Admins</button>
+        <button type="button" class="wrapped-pill-btn" [class.active]="wrappedSlide === 2 && !wrappedShowAllTable" (click)="setWrappedSlide(2)">Daily Leaders</button>
+      </div>
+      <button type="button" class="wrapped-table-toggle" [class.active]="wrappedShowAllTable" (click)="toggleWrappedFullTable()">
+        {{ wrappedShowAllTable ? 'Story View' : 'Full Breakdown' }}
+      </button>
+      <div class="wrapped-nav-arrows" *ngIf="!wrappedShowAllTable">
+        <button type="button" class="wrapped-icon-btn" (click)="stepWrappedSlide(-1)" aria-label="Previous slide" title="Previous slide">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <button type="button" class="wrapped-icon-btn" (click)="stepWrappedSlide(1)" aria-label="Next slide" title="Next slide">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+      </div>
+      <button type="button" class="wrapped-icon-btn wrapped-dismiss-btn" (click)="dismissWrapped()" aria-label="Dismiss 2026 Admin Wrapped" title="Hide 2026 Admin Wrapped">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- SLIDE 0: 2026 TOTAL ADMIN CLAIMS & PODIUM -->
+  <div class="wrapped-slide-grid" *ngIf="!wrappedShowAllTable && wrappedSlide === 0">
+    <div class="wrapped-hero-col">
+      <p class="wrapped-eyebrow">ALL ADMIN CLAIMS IN {{ wrapped.year }}</p>
+      <div class="wrapped-big-figures">
+        <div class="wrapped-figure-block">
+          <strong class="wrapped-hero-number">{{ wrapped.totalClaims ?? 0 | number }}</strong>
+          <span class="wrapped-hero-label">Total Transactions Claimed</span>
+        </div>
+        <div class="wrapped-figure-divider" aria-hidden="true"></div>
+        <div class="wrapped-figure-block">
+          <strong class="wrapped-hero-volume"><span class="wrapped-kes">KES</span> {{ wrapped.totalVolume ?? 0 | number:'1.0-0' }}</strong>
+          <span class="wrapped-hero-label">Total Claimed Deposit Volume</span>
+        </div>
+      </div>
+
+      <div class="wrapped-meta-chips">
+        <div class="wrapped-meta-chip">
+          <span class="chip-k">Active Claim Days</span>
+          <strong class="chip-v">{{ wrapped.activeDays ?? 0 | number }} days</strong>
+        </div>
+        <div class="wrapped-meta-chip">
+          <span class="chip-k">Avg Claims / Day</span>
+          <strong class="chip-v">{{ wrapped.avgClaimsPerActiveDay ?? 0 | number:'1.1-1' }} txns</strong>
+        </div>
+        <div class="wrapped-meta-chip">
+          <span class="chip-k">Average Claim Size</span>
+          <strong class="chip-v">KES {{ wrapped.overallAvgTicket ?? 0 | number:'1.0-0' }}</strong>
+        </div>
+        <div class="wrapped-meta-chip">
+          <span class="chip-k">Claiming Admins</span>
+          <strong class="chip-v">{{ wrapped.participatingAdminsCount ?? 0 }} admins</strong>
+        </div>
+      </div>
+    </div>
+
+    <div class="wrapped-podium-col">
+      <div class="wrapped-col-head">
+        <span>Top 3 Overall Claiming Admins ({{ wrapped.year }})</span>
+        <button type="button" class="wrapped-inline-link" (click)="setWrappedSlide(1)">See all {{ wrapped.participatingAdminsCount ?? 0 }} &rarr;</button>
+      </div>
+      <div class="wrapped-podium-list">
+        <article class="wrapped-podium-card" *ngFor="let admin of wrappedTopThree" [class.rank-1]="admin.rank === 1" [class.rank-2]="admin.rank === 2" [class.rank-3]="admin.rank === 3">
+          <span class="podium-rank">#{{ admin.rank }}</span>
+          <span class="wrapped-tag-avatar" [style.background]="admin.badgeColor">{{ admin.tag }}</span>
+          <div class="podium-info">
+            <div class="podium-name-row">
+              <strong>{{ admin.name }}</strong>
+              <span class="podium-days-led" *ngIf="admin.daysLed > 0">{{ admin.daysLed }}d #1</span>
+            </div>
+            <span class="podium-sub">{{ admin.claimedCount | number }} txns &bull; {{ admin.volumeSharePercent }}% share &bull; {{ admin.daysActive }}d active</span>
+          </div>
+          <div class="podium-vol">
+            <strong>KES {{ admin.totalVolume | number:'1.0-0' }}</strong>
+            <span>Avg KES {{ admin.avgTicket | number:'1.0-0' }}</span>
+          </div>
+        </article>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE 1: LEADING ADMINS & DAILY CROWNS -->
+  <div class="wrapped-leaders-view" *ngIf="!wrappedShowAllTable && wrappedSlide === 1">
+    <div class="wrapped-crowns-row">
+      <article class="wrapped-crown-card crown-gold" *ngIf="wrapped.topByVolume as volChamp">
+        <span class="crown-kicker">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6m12 5h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+          #1 Volume Champion
+        </span>
+        <div class="crown-main">
+          <span class="wrapped-tag-avatar lg" [style.background]="volChamp.badgeColor">{{ volChamp.tag }}</span>
+          <div>
+            <strong>{{ volChamp.name }}</strong>
+            <span class="crown-metric">KES {{ volChamp.totalVolume | number:'1.0-0' }}</span>
+            <span class="crown-sub">{{ volChamp.claimedCount | number }} claims &bull; {{ volChamp.volumeSharePercent }}% of {{ wrapped.year }} volume</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="wrapped-crown-card crown-cyan" *ngIf="wrapped.topDailyLeader as dailyChamp">
+        <span class="crown-kicker">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
+          Most Days Leading (#1)
+        </span>
+        <div class="crown-main">
+          <span class="wrapped-tag-avatar lg" [style.background]="dailyChamp.badgeColor">{{ dailyChamp.tag }}</span>
+          <div>
+            <strong>{{ dailyChamp.name }}</strong>
+            <span class="crown-metric">{{ dailyChamp.daysLed }} / {{ wrapped.activeDays ?? 0 }} Days Led</span>
+            <span class="crown-sub">Finished #1 on {{ dailyChamp.daysLedSharePercent }}% of active days</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="wrapped-crown-card crown-violet" *ngIf="wrapped.topByClaims as countChamp">
+        <span class="crown-kicker">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          Most Transactions Claimed
+        </span>
+        <div class="crown-main">
+          <span class="wrapped-tag-avatar lg" [style.background]="countChamp.badgeColor">{{ countChamp.tag }}</span>
+          <div>
+            <strong>{{ countChamp.name }}</strong>
+            <span class="crown-metric">{{ countChamp.claimedCount | number }} Transactions</span>
+            <span class="crown-sub">{{ countChamp.claimSharePercent }}% of all claims &bull; {{ countChamp.avgDailyClaims }} / active day</span>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <div class="wrapped-admins-strip">
+      <div class="wrapped-admin-mini" *ngFor="let admin of (wrapped.admins || [])">
+        <div class="mini-top">
+          <span class="mini-rank">#{{ admin.rank }}</span>
+          <span class="wrapped-tag-avatar sm" [style.background]="admin.badgeColor">{{ admin.tag }}</span>
+          <strong class="mini-name">{{ admin.name }}</strong>
+          <span class="mini-wins" *ngIf="admin.daysLed > 0">{{ admin.daysLed }}d #1</span>
+        </div>
+        <div class="mini-metrics">
+          <strong>KES {{ admin.totalVolume | number:'1.0-0' }}</strong>
+          <span>{{ admin.claimedCount | number }} txns</span>
+        </div>
+        <div class="mini-bar-track">
+          <div class="mini-bar-fill" [style.width.%]="admin.volumeSharePercent" [style.background]="admin.badgeColor"></div>
+        </div>
+        <div class="mini-foot">
+          <span>{{ admin.volumeSharePercent }}% vol</span>
+          <span>{{ admin.avgDailyClaims }} txns/day</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SLIDE 2: LEADING ADMINS DAILY TRANSACTIONS -->
+  <div class="wrapped-daily-view" *ngIf="!wrappedShowAllTable && wrappedSlide === 2">
+    <div class="wrapped-records-row">
+      <article class="wrapped-record-card" *ngIf="wrapped.bestSingleAdminDay as bestDay">
+        <span class="record-kicker">Biggest Single Admin Day</span>
+        <div class="record-body">
+          <span class="wrapped-tag-avatar lg" [style.background]="bestDay.badgeColor">{{ bestDay.tag }}</span>
+          <div>
+            <strong>{{ bestDay.name }} &bull; KES {{ bestDay.totalVolume | number:'1.0-0' }}</strong>
+            <span>{{ bestDay.claimedCount | number }} claimed deposits on {{ formatWrappedDate(bestDay.date) }}</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="wrapped-record-card" *ngIf="wrapped.peakPlatformDay as peakDay">
+        <span class="record-kicker">Biggest Overall Platform Day</span>
+        <div class="record-body">
+          <span class="wrapped-tag-avatar lg" [style.background]="peakDay.leadingBadgeColor">{{ peakDay.leadingTag }}</span>
+          <div>
+            <strong>{{ formatWrappedDate(peakDay.date) }} &bull; KES {{ peakDay.totalVolume | number:'1.0-0' }}</strong>
+            <span>{{ peakDay.totalClaims | number }} total claims &bull; Led by {{ peakDay.leadingName }} ({{ peakDay.leadingClaims }} txns, KES {{ peakDay.leadingVolume | number:'1.0-0' }})</span>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <div class="wrapped-daily-head">
+      <span class="wrapped-daily-title">Leading Admin Daily Transactions ({{ wrapped.year }})</span>
+      <div class="wrapped-daily-tabs">
+        <button type="button" class="wrapped-pill-btn sm" [class.active]="wrappedDailyTab === 'top'" (click)="setWrappedDailyTab('top')">Top 10 Biggest Days</button>
+        <button type="button" class="wrapped-pill-btn sm" [class.active]="wrappedDailyTab === 'recent'" (click)="setWrappedDailyTab('recent')">Latest 14 Days</button>
+      </div>
+    </div>
+
+    <div class="wrapped-daily-grid">
+      <article class="wrapped-day-card" *ngFor="let day of wrappedDisplayedDailyLeaders">
+        <div class="day-card-head">
+          <span class="day-date">{{ formatWrappedDate(day.date) }}</span>
+          <span class="day-total-pill">{{ day.totalClaims }} day txns</span>
+        </div>
+        <div class="day-leader-row">
+          <span class="wrapped-tag-avatar sm" [style.background]="day.leadingBadgeColor">{{ day.leadingTag }}</span>
+          <div class="day-leader-info">
+            <strong>{{ day.leadingName }} led</strong>
+            <span>{{ day.leadingClaims }} txns &bull; KES {{ day.leadingVolume | number:'1.0-0' }}</span>
+          </div>
+        </div>
+        <div class="day-card-foot">
+          <span>Day total: KES {{ day.totalVolume | number:'1.0-0' }}</span>
+          <span *ngIf="day.runnerUpTag">2nd: {{ day.runnerUpTag }} ({{ day.runnerUpClaims }})</span>
+        </div>
+      </article>
+    </div>
+  </div>
+
+  <!-- FULL 2026 BREAKDOWN TABLE -->
+  <div class="wrapped-full-table-wrap" *ngIf="wrappedShowAllTable">
+    <div class="wrapped-table-scroll">
+      <table class="wrapped-table">
+        <thead>
+          <tr>
+            <th>Rank</th>
+            <th>Admin</th>
+            <th>2026 Claims</th>
+            <th>Claim Share</th>
+            <th>2026 Volume</th>
+            <th>Vol Share</th>
+            <th>Active Days</th>
+            <th>Days Led (#1)</th>
+            <th>Avg / Active Day</th>
+            <th>Best Single Day</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let admin of (wrapped.admins || [])">
+            <td><strong>#{{ admin.rank }}</strong></td>
+            <td>
+              <div class="wt-admin-cell">
+                <span class="wrapped-tag-avatar xs" [style.background]="admin.badgeColor">{{ admin.tag }}</span>
+                <span>{{ admin.name }}</span>
+              </div>
+            </td>
+            <td><strong>{{ admin.claimedCount | number }}</strong></td>
+            <td>{{ admin.claimSharePercent }}%</td>
+            <td><strong>KES {{ admin.totalVolume | number:'1.0-0' }}</strong></td>
+            <td>{{ admin.volumeSharePercent }}%</td>
+            <td>{{ admin.daysActive }}d</td>
+            <td><span class="wt-win-badge" [class.has-wins]="admin.daysLed > 0">{{ admin.daysLed }}d</span></td>
+            <td>{{ admin.avgDailyClaims }} txns &bull; KES {{ admin.avgDailyVolume | number:'1.0-0' }}</td>
+            <td *ngIf="admin.bestDay as bd">{{ formatWrappedDate(bd.date) }} ({{ bd.claimedCount }} txns, KES {{ bd.totalVolume | number:'1.0-0' }})</td>
+            <td *ngIf="!admin.bestDay">—</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
 <section class="workspace-heading" *ngIf="activeTab !== 'game'"><div><span class="workspace-kicker">Control center</span><h1>{{ tabLabels[activeTab] }}<span class="heading-dot">.</span></h1><p>{{ tabDescriptions[activeTab] }}</p></div><div class="heading-actions" *ngIf="activeTab === 'monitor'"><button type="button" class="action-btn outline" (click)="setTab('prompt')"><svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01M9 7h6"/></svg>Prompt customer</button><button type="button" class="action-btn outline" (click)="setTab('users')"><svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6"/></svg>Manage users</button><button type="button" class="action-btn primary" (click)="setTab('transactions')">View transactions<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></button></div></section>
 <section class="stats-bar top-operational-strip" *ngIf="activeTab === 'monitor'" aria-label="Live treasury and claimed deposits">
 <article class="stat-card payhero-card"

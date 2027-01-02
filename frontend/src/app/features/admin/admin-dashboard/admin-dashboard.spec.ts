@@ -1020,4 +1020,88 @@ describe('Admin dashboard live account management', () => {
       { text: ' now.' }
     ]);
   });
+
+  it('loads 2026 Admin Wrapped, switches slides and daily leaders, auto-expires, and supports dismissal', () => {
+    localStorage.removeItem('admin_wrapped_2026_dismissed');
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    const req = http.expectOne(r => r.method === 'GET' && r.url.includes('/api/admin/wrapped?year=2026'));
+    req.flush({
+      success: true,
+      year: 2026,
+      active: true,
+      expiresAt,
+      serverTime: new Date().toISOString(),
+      remainingMs: 60_000,
+      totalClaims: 492,
+      totalVolume: 504527,
+      overallAvgTicket: 1025,
+      activeDays: 49,
+      participatingAdminsCount: 2,
+      avgClaimsPerActiveDay: 10.0,
+      avgVolumePerActiveDay: 10296,
+      firstClaimDate: '2026-11-08',
+      lastClaimDate: '2026-12-31',
+      admins: [
+        {
+          tag: 'S', name: 'Admin S', role: 'Settlements', badgeColor: '#0ea5e9', rank: 1,
+          claimedCount: 111, totalVolume: 140257, avgTicket: 1264, maxTicket: 9000,
+          volumeSharePercent: 27.8, claimSharePercent: 22.6, daysActive: 30, daysLed: 17,
+          daysLedSharePercent: 34.7, avgDailyClaims: 3.7, avgDailyVolume: 4675,
+          bestDay: { date: '2026-12-20', claimedCount: 9, totalVolume: 14200 }
+        },
+        {
+          tag: 'B', name: 'Admin B', role: 'Treasury', badgeColor: '#f59e0b', rank: 2,
+          claimedCount: 112, totalVolume: 130302, avgTicket: 1163, maxTicket: 8000,
+          volumeSharePercent: 25.8, claimSharePercent: 22.8, daysActive: 28, daysLed: 13,
+          daysLedSharePercent: 26.5, avgDailyClaims: 4.0, avgDailyVolume: 4654,
+          bestDay: { date: '2026-12-28', claimedCount: 14, totalVolume: 15295 }
+        }
+      ],
+      topDailyPerformances: [
+        {
+          date: '2026-12-28', totalClaims: 29, totalVolume: 29812,
+          leadingTag: 'B', leadingName: 'Admin B', leadingBadgeColor: '#f59e0b',
+          leadingClaims: 14, leadingVolume: 15295, runnerUpTag: 'L', runnerUpClaims: 15,
+          runnerUpVolume: 14517, activeAdminsCount: 2
+        }
+      ],
+      recentDailyLeaders: [
+        {
+          date: '2026-12-31', totalClaims: 10, totalVolume: 9800,
+          leadingTag: 'S', leadingName: 'Admin S', leadingBadgeColor: '#0ea5e9',
+          leadingClaims: 6, leadingVolume: 6400, runnerUpTag: 'B', runnerUpClaims: 4,
+          runnerUpVolume: 3400, activeAdminsCount: 2
+        }
+      ]
+    });
+
+    expect(component.isWrappedVisible).toBe(true);
+    expect(component.wrappedTopThree.length).toBe(2);
+    expect(component.formatWrappedDate('2026-12-28')).toBe('Dec 28, 2026');
+
+    component.stepWrappedSlide(1);
+    expect(component.wrappedSlide).toBe(1);
+    component.stepWrappedSlide(1);
+    expect(component.wrappedSlide).toBe(2);
+    expect(component.wrappedDisplayedDailyLeaders[0].leadingTag).toBe('B');
+    component.setWrappedDailyTab('recent');
+    expect(component.wrappedDisplayedDailyLeaders[0].leadingTag).toBe('S');
+
+    component.toggleWrappedFullTable();
+    expect(component.wrappedShowAllTable).toBe(true);
+    component.setWrappedSlide(0);
+    expect(component.wrappedShowAllTable).toBe(false);
+
+    // Automatically disappears once expiresAt passes
+    vi.advanceTimersByTime(60_100);
+    expect(component.isWrappedVisible).toBe(false);
+
+    // Dismissal hides banner even if active
+    component.wrappedData = { ...(component.wrappedData as any), active: true, expiresAt: new Date(Date.now() + 60_000).toISOString() };
+    expect(component.isWrappedVisible).toBe(true);
+    component.dismissWrapped();
+    expect(component.isWrappedVisible).toBe(false);
+    expect(localStorage.getItem('admin_wrapped_2026_dismissed')).toBe('1');
+    localStorage.removeItem('admin_wrapped_2026_dismissed');
+  });
 });
