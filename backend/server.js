@@ -58,7 +58,14 @@ const {
 } = require('./models');
 
 const { createAdminLeaderboard } = require('./admin-leaderboard');
-const adminLeaderboard = createAdminLeaderboard({ Transaction, User, mongoose });
+const adminLeaderboard = createAdminLeaderboard({
+  Transaction,
+  User,
+  AdminLog,
+  AdminPhoneOwner: privacyModels.AdminPhoneOwner,
+  AdminClientOwner: privacyModels.AdminClientOwner,
+  mongoose
+});
 
 // Collected by the checks below and reported by /healthz. Declared here so the
 // constants that follow can refuse to fall back to an unsafe default.

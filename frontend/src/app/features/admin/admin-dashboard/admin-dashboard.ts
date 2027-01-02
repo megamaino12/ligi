@@ -119,6 +119,8 @@ export interface AdminWrappedAdmin {
   badgeColor: string;
   rank: number;
   claimedCount: number;
+  recordedVolumeClaims?: number;
+  preResetClaims?: number;
   totalVolume: number;
   avgTicket: number;
   maxTicket: number;
@@ -165,6 +167,10 @@ export interface AdminWrappedData {
   remainingMs: number;
   totalClaims?: number;
   totalVolume?: number;
+  recordedVolumeClaims?: number;
+  recoveredPreResetClaims?: number;
+  deletedOrArchivedClaims?: number;
+  deletedOrArchivedVolume?: number;
   overallAvgTicket?: number;
   activeDays?: number;
   participatingAdminsCount?: number;
@@ -3663,6 +3669,27 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
       return `Disappears in ${totalHours}h`;
     }
     return 'Disappears soon';
+  }
+
+  public getWrappedScopeNote(): string {
+    const w = this.wrappedData;
+    if (!w) return '';
+    const parts: string[] = [];
+    if (w.firstClaimDate) {
+      parts.push(`Since ${this.formatWrappedDate(w.firstClaimDate)}`);
+    }
+    const delCount = Number(w.deletedOrArchivedClaims || 0);
+    const preReset = Number(w.recoveredPreResetClaims || 0);
+    if (delCount > 0 && preReset > 0) {
+      parts.push(`Includes all admins, ${delCount} deleted/archived & ${preReset} pre-reset claims`);
+    } else if (preReset > 0) {
+      parts.push(`Includes all admins & ${preReset} pre-reset claims`);
+    } else if (delCount > 0) {
+      parts.push(`Includes all admins & ${delCount} deleted claims`);
+    } else {
+      parts.push('Includes all active & removed admins');
+    }
+    return parts.join(' • ');
   }
 
   public formatWrappedDate(dateKey: string | null | undefined): string {

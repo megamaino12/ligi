@@ -19,12 +19,37 @@ const EXTRA_ADMIN_PALETTE = [
 const KNOWN_ADMIN_METADATA = new Map([
   ...RSVG_ADMINS_METADATA.map(item => [item.tag, item]),
   ['D', { tag: 'D', name: 'Admin D', role: 'Settlements', badgeColor: '#10b981' }],
-  ['K', { tag: 'K', name: 'Admin K', role: 'Verification', badgeColor: '#0ea5e9' }],
+  ['K', { tag: 'K', name: 'Admin K', role: 'Verification', badgeColor: '#06b6d4' }],
   ['B', { tag: 'B', name: 'Admin B', role: 'Treasury', badgeColor: '#f59e0b' }],
   ['L', { tag: 'L', name: 'Admin L', role: 'Payments', badgeColor: '#6366f1' }],
   ['Z', { tag: 'Z', name: 'Admin Z', role: 'Compliance', badgeColor: '#ec4899' }],
-  ['A', { tag: 'A', name: 'Admin A', role: 'Accounts', badgeColor: '#14b8a6' }]
+  ['A', { tag: 'A', name: 'Admin A', role: 'Accounts', badgeColor: '#14b8a6' }],
+  ['T', { tag: 'T', name: 'Admin T', role: 'Desk Lead', badgeColor: '#f97316' }]
 ]);
+
+function normalizeKenyanPhone(raw) {
+  const digits = String(raw || '').replace(/\D+/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('254') && digits.length === 12) return digits;
+  if (digits.startsWith('0') && digits.length === 10) return `254${digits.slice(1)}`;
+  if (digits.length === 9 && (digits.startsWith('7') || digits.startsWith('1'))) return `254${digits}`;
+  return digits;
+}
+
+function parseClaimLogDetails(details) {
+  const text = String(details || '');
+  // Format A (Oct 12+): "Admin [S] claimed completed deposit #6318"
+  let match = text.match(/\[([A-Z0-9]{1,3})\].*?#(\d+)/i);
+  if (match) {
+    return { tag: match[1].toUpperCase(), txId: Number(match[2]) };
+  }
+  // Format B (Oct 6 - Oct 12): "Admin +254... claimed transaction #3958 with tag [S]"
+  match = text.match(/#(\d+).*?\[([A-Z0-9]{1,3})\]/i);
+  if (match) {
+    return { tag: match[2].toUpperCase(), txId: Number(match[1]) };
+  }
+  return null;
+}
 
 function resolveAdminMetadata(rawTag) {
   const tag = String(rawTag || '').trim().toUpperCase();
@@ -78,7 +103,7 @@ function resolveWrappedExpiresAt(year, overrideIso = null) {
 }
 
 function createAdminLeaderboard(models = {}, options = {}) {
-  const { Transaction, User } = models;
+  const { Transaction, User, AdminLog, AdminPhoneOwner, AdminClientOwner, mongoose } = models;
   const nowFn = options.now || (() => new Date());
   const getAdminTagsFn = typeof options.getAdminTags === 'function' ? options.getAdminTags : null;
   const wrappedExpiresAtOverride = options.wrappedExpiresAt || null;
@@ -279,47 +304,224 @@ function createAdminLeaderboard(models = {}, options = {}) {
     const startOfYear = new Date(`${year}-01-01T00:00:00.000+03:00`);
     const endOfYear = new Date(`${year}-12-31T23:59:59.999+03:00`);
 
-    let staffUserIds = new Set();
+    // 1. Identify staff user IDs (current + deleted admins/superadmins)
+    const staffUserIds = new Set();
     if (User && typeof User.find === 'function') {
       try {
         const staffUsers = await User.find({ role: { $in: ['admin', 'superadmin'] } }).select('id').lean();
         if (Array.isArray(staffUsers)) {
-          staffUserIds = new Set(staffUsers.map(u => Number(u.id)));
+          for (const u of staffUsers) {
+            const uid = Number(u.id);
+            if (Number.isFinite(uid)) staffUserIds.add(uid);
+          }
         }
-      } catch (_e) {
-        // Ignore if User mock is not provided in unit tests
+      } catch (_e) {}
+    }
+
+    if (AdminLog && typeof AdminLog.find === 'function') {
+      try {
+        const deletedStaffLogs = await AdminLog.find({
+          action: 'DELETE_USER',
+          details: /role:\s*(admin|superadmin)/i
+        }).select('details').lean();
+        for (const l of (deletedStaffLogs || [])) {
+          const m = String(l.details || '').match(/user ID\s+(\d+)/i);
+          if (m) staffUserIds.add(Number(m[1]));
+        }
+      } catch (_e) {}
+    }
+
+    // 2. Load persistent client ownership maps (survives deposit resets & removed admin initials like G, R, V)
+    let phoneOwners = [];
+    let clientOwners = [];
+    if (AdminPhoneOwner && typeof AdminPhoneOwner.find === 'function') {
+      try {
+        phoneOwners = (await AdminPhoneOwner.find({}).lean()) || [];
+      } catch (_e) {}
+    }
+    if (AdminClientOwner && typeof AdminClientOwner.find === 'function') {
+      try {
+        clientOwners = (await AdminClientOwner.find({}).lean()) || [];
+      } catch (_e) {}
+    }
+
+    const ownerByPhone = new Map();
+    const ownerByUserId = new Map();
+    for (const o of phoneOwners) {
+      const tag = String(o.owner_tag || '').trim().toUpperCase();
+      if (!tag) continue;
+      const phone = normalizeKenyanPhone(o.client_phone || o._id);
+      if (phone) ownerByPhone.set(phone, tag);
+      const uid = Number(o.user_id);
+      if (Number.isFinite(uid) && uid > 0 && !ownerByUserId.has(uid)) {
+        ownerByUserId.set(uid, tag);
+      }
+    }
+    for (const o of clientOwners) {
+      const tag = String(o.owner_tag || '').trim().toUpperCase();
+      if (!tag) continue;
+      const phone = normalizeKenyanPhone(o.client_phone);
+      if (phone && !ownerByPhone.has(phone)) ownerByPhone.set(phone, tag);
+      const uid = Number(o.user_id);
+      if (Number.isFinite(uid) && uid > 0 && !ownerByUserId.has(uid)) {
+        ownerByUserId.set(uid, tag);
       }
     }
 
+    // Only load User phone numbers when ownership maps exist (keeps mock/fast path clean)
+    const userById = new Map();
+    if (ownerByPhone.size > 0 && User && typeof User.find === 'function') {
+      try {
+        const allUsers = await User.find({}).select('id phone_number username').lean();
+        if (Array.isArray(allUsers)) {
+          for (const u of allUsers) {
+            const uid = Number(u.id);
+            if (Number.isFinite(uid)) userById.set(uid, u);
+          }
+        }
+      } catch (_e) {}
+    }
+
+    const resolveOwnerTagForUser = (userId, fallbackPhone = '') => {
+      const p1 = normalizeKenyanPhone(fallbackPhone);
+      if (p1 && ownerByPhone.has(p1)) return ownerByPhone.get(p1);
+      const uid = Number(userId);
+      const userDoc = Number.isFinite(uid) ? userById.get(uid) : null;
+      if (userDoc) {
+        const p2 = normalizeKenyanPhone(userDoc.phone_number || userDoc.username);
+        if (p2 && ownerByPhone.has(p2)) return ownerByPhone.get(p2);
+      }
+      if (Number.isFinite(uid) && ownerByUserId.has(uid)) return ownerByUserId.get(uid);
+      return '';
+    };
+
+    // 3. Gather all claimed completed deposits across all 4 sources, deduplicated by transaction ID
+    const seenTxIds = new Set();
+    const validTxs = []; // { tag, amount, hasAmount, dayKey, isDeletedOrArchived }
+
+    // Source A: Active + soft-deleted completed deposits in Transaction (including owner-inherited deposits)
     let queriedTxs = [];
     if (Transaction && typeof Transaction.find === 'function') {
       queriedTxs = await Transaction.find({
         type: 'deposit',
         status: 'completed',
-        admin_tag: { $nin: [null, ''] },
         created_at: { $gte: startOfYear, $lte: endOfYear }
-      }).select('id user_id type status amount admin_tag admin_tagged_at created_at').lean();
+      }).select('id user_id type status amount admin_tag admin_tagged_at admin_deleted_at created_at').lean();
     }
 
-    const validTxs = [];
     for (const t of (queriedTxs || [])) {
       if (t.type && t.type !== 'deposit') continue;
       if (t.status && t.status !== 'completed') continue;
-      const tag = String(t.admin_tag || '').trim().toUpperCase();
-      if (!tag) continue;
       if (t.user_id !== undefined && staffUserIds.has(Number(t.user_id))) continue;
       const cDate = t.created_at ? new Date(t.created_at) : null;
       if (!cDate || Number.isNaN(cDate.getTime()) || cDate < startOfYear || cDate > endOfYear) continue;
+
+      let tag = String(t.admin_tag || '').trim().toUpperCase();
+      if (!tag) {
+        tag = resolveOwnerTagForUser(t.user_id);
+      }
+      if (!tag) continue;
+
+      const txId = Number(t.id);
+      if (Number.isFinite(txId) && txId > 0) seenTxIds.add(txId);
       validTxs.push({
         amount: Number(t.amount) || 0,
+        hasAmount: true,
         tag,
-        dayKey: getEatDateKey(cDate)
+        dayKey: getEatDateKey(cDate),
+        isDeletedOrArchived: Boolean(t.admin_deleted_at)
+      });
+    }
+
+    // Source B: Archived completed deposits in transaction_history_archive (preserves exact KES amounts)
+    const archiveCollection = customOptions.archiveCollection
+      || (mongoose && mongoose.connection && mongoose.connection.db
+        ? mongoose.connection.db.collection('transaction_history_archive')
+        : null);
+    if (archiveCollection && typeof archiveCollection.find === 'function') {
+      try {
+        const archivedDocs = await archiveCollection.find({}).toArray();
+        for (const doc of (archivedDocs || [])) {
+          const orig = doc.original || {};
+          if (orig.type !== 'deposit' || orig.status !== 'completed') continue;
+          if (orig.user_id !== undefined && staffUserIds.has(Number(orig.user_id))) continue;
+          const cDate = orig.created_at ? new Date(orig.created_at) : null;
+          if (!cDate || Number.isNaN(cDate.getTime()) || cDate < startOfYear || cDate > endOfYear) continue;
+
+          let tag = String(orig.admin_tag || '').trim().toUpperCase();
+          if (!tag) {
+            tag = resolveOwnerTagForUser(orig.user_id, orig.client_phone);
+          }
+          if (!tag) continue;
+
+          const txId = Number(doc.transaction_id || orig.id);
+          if (Number.isFinite(txId) && txId > 0 && seenTxIds.has(txId)) continue;
+          if (Number.isFinite(txId) && txId > 0) seenTxIds.add(txId);
+          validTxs.push({
+            amount: Number(orig.amount) || 0,
+            hasAmount: true,
+            tag,
+            dayKey: getEatDateKey(cDate),
+            isDeletedOrArchived: true
+          });
+        }
+      } catch (_e) {}
+    }
+
+    // Source C: Pre-reset claimed deposits preserved in AdminLog (CLAIM_TRANSACTION from the day initials began)
+    if (AdminLog && typeof AdminLog.find === 'function') {
+      try {
+        const claimLogs = await AdminLog.find({
+          action: 'CLAIM_TRANSACTION',
+          created_at: { $gte: startOfYear, $lte: endOfYear }
+        }).select('details target_user_id created_at').lean();
+
+        for (const log of (claimLogs || [])) {
+          const parsed = parseClaimLogDetails(log.details);
+          if (!parsed || !parsed.tag || !Number.isFinite(parsed.txId) || parsed.txId <= 0) continue;
+          if (log.target_user_id !== undefined && staffUserIds.has(Number(log.target_user_id))) continue;
+          if (seenTxIds.has(parsed.txId)) continue;
+          const cDate = log.created_at ? new Date(log.created_at) : null;
+          if (!cDate || Number.isNaN(cDate.getTime()) || cDate < startOfYear || cDate > endOfYear) continue;
+          seenTxIds.add(parsed.txId);
+          validTxs.push({
+            amount: 0,
+            hasAmount: false,
+            tag: parsed.tag,
+            dayKey: getEatDateKey(cDate),
+            isDeletedOrArchived: true
+          });
+        }
+      } catch (_e) {}
+    }
+
+    // Source D: Any remaining pre-reset claimed transactions preserved in AdminPhoneOwner / AdminClientOwner
+    for (const o of [...phoneOwners, ...clientOwners]) {
+      const tag = String(o.owner_tag || '').trim().toUpperCase();
+      const txId = Number(o.claimed_transaction_id);
+      const cDate = o.claimed_at ? new Date(o.claimed_at) : null;
+      if (!tag || !Number.isFinite(txId) || txId <= 0 || !cDate || Number.isNaN(cDate.getTime())) continue;
+      if (cDate < startOfYear || cDate > endOfYear) continue;
+      if (o.user_id !== undefined && staffUserIds.has(Number(o.user_id))) continue;
+      if (seenTxIds.has(txId)) continue;
+      seenTxIds.add(txId);
+      validTxs.push({
+        amount: 0,
+        hasAmount: false,
+        tag,
+        dayKey: getEatDateKey(cDate),
+        isDeletedOrArchived: true
       });
     }
 
     const totalClaims = validTxs.length;
     const totalVolume = validTxs.reduce((sum, t) => sum + t.amount, 0);
-    const overallAvgTicket = totalClaims > 0 ? Math.round(totalVolume / totalClaims) : 0;
+    const recordedVolumeClaims = validTxs.filter(t => t.hasAmount).length;
+    const recoveredPreResetClaims = totalClaims - recordedVolumeClaims;
+    const deletedOrArchivedWithAmount = validTxs.filter(t => t.isDeletedOrArchived && t.hasAmount);
+    const deletedOrArchivedClaims = deletedOrArchivedWithAmount.length;
+    const deletedOrArchivedVolume = deletedOrArchivedWithAmount.reduce((sum, t) => sum + t.amount, 0);
+    const overallAvgTicket = recordedVolumeClaims > 0 ? Math.round(totalVolume / recordedVolumeClaims) : 0;
 
     const adminStats = new Map();
     const dayStats = new Map();
@@ -330,6 +532,8 @@ function createAdminLeaderboard(models = {}, options = {}) {
         a = {
           tag: tx.tag,
           claimedCount: 0,
+          recordedVolumeClaims: 0,
+          preResetClaims: 0,
           totalVolume: 0,
           maxTicket: 0,
           daysActive: new Set(),
@@ -339,8 +543,13 @@ function createAdminLeaderboard(models = {}, options = {}) {
         adminStats.set(tx.tag, a);
       }
       a.claimedCount += 1;
-      a.totalVolume += tx.amount;
-      if (tx.amount > a.maxTicket) a.maxTicket = tx.amount;
+      if (tx.hasAmount) {
+        a.recordedVolumeClaims += 1;
+        a.totalVolume += tx.amount;
+        if (tx.amount > a.maxTicket) a.maxTicket = tx.amount;
+      } else {
+        a.preResetClaims += 1;
+      }
       a.daysActive.add(tx.dayKey);
 
       let d = dayStats.get(tx.dayKey);
@@ -444,7 +653,7 @@ function createAdminLeaderboard(models = {}, options = {}) {
     const admins = Array.from(adminStats.values()).map(item => {
       const meta = resolveAdminMetadata(item.tag);
       const daysActiveCount = item.daysActive.size;
-      const avgTicket = item.claimedCount > 0 ? Math.round(item.totalVolume / item.claimedCount) : 0;
+      const avgTicket = item.recordedVolumeClaims > 0 ? Math.round(item.totalVolume / item.recordedVolumeClaims) : 0;
       const volumeSharePercent = totalVolume > 0 ? Number(((item.totalVolume / totalVolume) * 100).toFixed(1)) : 0;
       const claimSharePercent = totalClaims > 0 ? Number(((item.claimedCount / totalClaims) * 100).toFixed(1)) : 0;
       const daysLedSharePercent = activeDays > 0 ? Number(((item.daysLed / activeDays) * 100).toFixed(1)) : 0;
@@ -457,6 +666,8 @@ function createAdminLeaderboard(models = {}, options = {}) {
         role: meta.role,
         badgeColor: meta.badgeColor,
         claimedCount: item.claimedCount,
+        recordedVolumeClaims: item.recordedVolumeClaims,
+        preResetClaims: item.preResetClaims,
         totalVolume: item.totalVolume,
         avgTicket,
         maxTicket: item.maxTicket,
@@ -492,8 +703,8 @@ function createAdminLeaderboard(models = {}, options = {}) {
     const topDailyLeader = admins.length > 0
       ? [...admins].sort((a, b) => {
         if (b.daysLed !== a.daysLed) return b.daysLed - a.daysLed;
-        if (b.totalVolume !== a.totalVolume) return b.totalVolume - a.totalVolume;
         if (b.claimedCount !== a.claimedCount) return b.claimedCount - a.claimedCount;
+        if (b.totalVolume !== a.totalVolume) return b.totalVolume - a.totalVolume;
         return a.tag.localeCompare(b.tag);
       })[0]
       : null;
@@ -519,6 +730,10 @@ function createAdminLeaderboard(models = {}, options = {}) {
       remainingMs,
       totalClaims,
       totalVolume,
+      recordedVolumeClaims,
+      recoveredPreResetClaims,
+      deletedOrArchivedClaims,
+      deletedOrArchivedVolume,
       overallAvgTicket,
       activeDays,
       participatingAdminsCount: admins.length,

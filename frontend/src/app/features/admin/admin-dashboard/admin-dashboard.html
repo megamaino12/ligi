@@ -89,9 +89,16 @@
 <!-- 2026 ADMIN CLAIMS WRAPPED HERO (TOP OF OVERVIEW ONLY, AUTO-EXPIRES) -->
 <section
   class="admin-wrapped-banner"
+  [class.theme-totals]="!wrappedShowAllTable && wrappedSlide === 0"
+  [class.theme-leaders]="!wrappedShowAllTable && wrappedSlide === 1"
+  [class.theme-daily]="!wrappedShowAllTable && wrappedSlide === 2"
+  [class.theme-table]="wrappedShowAllTable"
   *ngIf="activeTab === 'monitor' && isWrappedVisible && wrappedData as wrapped"
   aria-label="2026 Admin Claims Wrapped">
   <div class="wrapped-aurora" aria-hidden="true"></div>
+  <div class="wrapped-orb wrapped-orb-1" aria-hidden="true"></div>
+  <div class="wrapped-orb wrapped-orb-2" aria-hidden="true"></div>
+  <div class="wrapped-orb wrapped-orb-3" aria-hidden="true"></div>
 
   <!-- Story Progress Bars -->
   <div class="wrapped-progress-track" role="tablist" aria-label="2026 Wrapped sections">
@@ -152,7 +159,10 @@
   <!-- SLIDE 0: 2026 TOTAL ADMIN CLAIMS & PODIUM -->
   <div class="wrapped-slide-grid" *ngIf="!wrappedShowAllTable && wrappedSlide === 0">
     <div class="wrapped-hero-col">
-      <p class="wrapped-eyebrow">ALL ADMIN CLAIMS IN {{ wrapped.year }}</p>
+      <div>
+        <p class="wrapped-eyebrow">ALL ADMIN CLAIMS SINCE INITIALS BEGAN ({{ wrapped.year }})</p>
+        <p class="wrapped-scope-note">{{ getWrappedScopeNote() }}</p>
+      </div>
       <div class="wrapped-big-figures">
         <div class="wrapped-figure-block">
           <strong class="wrapped-hero-number">{{ wrapped.totalClaims ?? 0 | number }}</strong>
@@ -161,7 +171,7 @@
         <div class="wrapped-figure-divider" aria-hidden="true"></div>
         <div class="wrapped-figure-block">
           <strong class="wrapped-hero-volume"><span class="wrapped-kes">KES</span> {{ wrapped.totalVolume ?? 0 | number:'1.0-0' }}</strong>
-          <span class="wrapped-hero-label">Total Claimed Deposit Volume</span>
+          <span class="wrapped-hero-label">Total Amount Claimed (Incl. Deleted)</span>
         </div>
       </div>
 
@@ -260,7 +270,7 @@
     </div>
 
     <div class="wrapped-admins-strip">
-      <div class="wrapped-admin-mini" *ngFor="let admin of (wrapped.admins || [])">
+      <div class="wrapped-admin-mini" *ngFor="let admin of (wrapped.admins || [])" [style.borderLeftColor]="admin.badgeColor">
         <div class="mini-top">
           <span class="mini-rank">#{{ admin.rank }}</span>
           <span class="wrapped-tag-avatar sm" [style.background]="admin.badgeColor">{{ admin.tag }}</span>
@@ -275,7 +285,7 @@
           <div class="mini-bar-fill" [style.width.%]="admin.volumeSharePercent" [style.background]="admin.badgeColor"></div>
         </div>
         <div class="mini-foot">
-          <span>{{ admin.volumeSharePercent }}% vol</span>
+          <span>{{ admin.volumeSharePercent }}% vol<ng-container *ngIf="(admin.preResetClaims ?? 0) > 0"> &bull; +{{ admin.preResetClaims }} pre-reset</ng-container></span>
           <span>{{ admin.avgDailyClaims }} txns/day</span>
         </div>
       </div>
@@ -317,7 +327,7 @@
     </div>
 
     <div class="wrapped-daily-grid">
-      <article class="wrapped-day-card" *ngFor="let day of wrappedDisplayedDailyLeaders">
+      <article class="wrapped-day-card" *ngFor="let day of wrappedDisplayedDailyLeaders" [style.borderLeftColor]="day.leadingBadgeColor">
         <div class="day-card-head">
           <span class="day-date">{{ formatWrappedDate(day.date) }}</span>
           <span class="day-total-pill">{{ day.totalClaims }} day txns</span>
