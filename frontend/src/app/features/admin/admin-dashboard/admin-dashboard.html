@@ -86,14 +86,66 @@
 <div class="topbar-left"><button type="button" class="menu-toggle" (click)="toggleMobileMenu()" [attr.aria-expanded]="mobileMenuOpen" aria-controls="admin-navigation" aria-label="Toggle navigation"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="topbar-breadcrumb"><span>Workspace</span><span class="breadcrumb-divider">/</span><strong>{{ tabLabels[activeTab] }}</strong></div></div>
 <div class="topbar-actions"><button type="button" class="staged-timeout-toggle-btn" [class.is-active]="isTimedCrashTimeoutEnabled" (click)="toggleTimedCrashTimeout()" [disabled]="isTogglingTimedCrashTimeout" [attr.aria-pressed]="isTimedCrashTimeoutEnabled" [attr.aria-label]="'Timed Crash Timeout ' + (isTimedCrashTimeoutEnabled ? 'ON' : 'OFF')" title="Timed Crash Timeout: Block cashouts with 'staged timed out'"><svg class="timeout-topbar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 6 12 12 15 15"/></svg><span class="timeout-pulse-dot" [class.is-active]="isTimedCrashTimeoutEnabled"></span><span class="timeout-btn-text"><span class="timeout-full-label">Timeout: </span><strong class="timeout-state-word">{{ isTimedCrashTimeoutEnabled ? 'ON' : 'OFF' }}</strong></span></button><button type="button" class="action-btn outline-sm admin-pin-button" (click)="openPinDialog()" [attr.aria-label]="adminPin.tag ? 'Switch admin PIN identity' : 'Unlock my clients'">{{ adminPin.tag ? 'Admin ' + adminPin.tag : 'Unlock my clients' }}</button><button *ngIf="adminPin.tag" type="button" class="action-btn outline-sm" (click)="lockAdminPin()">Lock</button><span class="connection-pill" [class.connected]="isConnected$ | async" role="status"><span class="indicator-dot"></span>{{ (isConnected$ | async) ? 'Live sync' : 'Reconnecting' }}</span><button type="button" class="sanitized-toggle-btn" [class.is-sanitized]="sanitizedMode.isSanitizedMode()" (click)="toggleSanitizedMode()" [attr.aria-pressed]="sanitizedMode.isSanitizedMode()" title="Toggle sanitized view"><svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m8 12 3 3 5-6"/></svg><span class="view-mode-label">Sanitized view</span><span class="sanitized-pill-indicator"></span></button><button type="button" class="topbar-logout" (click)="logout()" aria-label="Sign out" title="Sign out"><svg class="" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4m7 2 5 5-5 5m5-5H9"/></svg></button></div>
 </header><div class="admin-workspace" id="admin-content" tabindex="-1">
-<!-- 2026 ADMIN CLAIMS WRAPPED HERO (TOP OF OVERVIEW ONLY, AUTO-EXPIRES) -->
+<!-- 2026 ADMIN WRAPPED SMALL COLORFUL LAUNCHER TAB (TOP OF OVERVIEW ONLY, AUTO-EXPIRES) -->
+<div
+  class="admin-wrapped-launcher-wrap"
+  *ngIf="activeTab === 'monitor' && isWrappedVisible && wrappedData as wrapped">
+  <div
+    class="admin-wrapped-launcher-tab"
+    role="button"
+    tabindex="0"
+    (click)="openWrappedModal()"
+    (keydown.enter)="openWrappedModal()"
+    (keydown.space)="openWrappedModal(); $event.preventDefault()"
+    aria-label="Open 2026 Admin Wrapped">
+    <div class="wrapped-launcher-shimmer" aria-hidden="true"></div>
+    <div class="wrapped-launcher-left">
+      <span class="wrapped-launcher-badge">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+          <path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4L12 2z"/>
+        </svg>
+        {{ wrapped.year }} WRAPPED
+      </span>
+      <strong class="wrapped-launcher-title">2026 Admin Claims Wrapped is live</strong>
+      <span class="wrapped-launcher-teaser">
+        {{ wrapped.totalClaims ?? 0 | number }} claims &bull; KES {{ wrapped.totalVolume ?? 0 | number:'1.0-0' }}
+      </span>
+    </div>
+    <div class="wrapped-launcher-right">
+      <span class="wrapped-launcher-expiry">{{ getWrappedCountdownLabel() }}</span>
+      <span class="wrapped-launcher-cta">
+        Open Wrapped
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true">
+          <path d="M5 12h14m-5-5 5 5-5 5"/>
+        </svg>
+      </span>
+      <button
+        type="button"
+        class="wrapped-launcher-dismiss"
+        (click)="dismissWrapped($event)"
+        aria-label="Hide 2026 Admin Wrapped tab"
+        title="Hide 2026 Admin Wrapped">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- 2026 ADMIN CLAIMS WRAPPED DEDICATED COLORFUL MODAL -->
+<div
+  class="admin-wrapped-modal-backdrop"
+  *ngIf="wrappedModalOpen && isWrappedVisible && wrappedData as wrapped"
+  (click)="closeWrappedModal()"
+  role="dialog"
+  aria-modal="true"
+  aria-label="2026 Admin Claims Wrapped">
 <section
-  class="admin-wrapped-banner"
+  class="admin-wrapped-banner is-modal"
   [class.theme-totals]="!wrappedShowAllTable && wrappedSlide === 0"
   [class.theme-leaders]="!wrappedShowAllTable && wrappedSlide === 1"
   [class.theme-daily]="!wrappedShowAllTable && wrappedSlide === 2"
   [class.theme-table]="wrappedShowAllTable"
-  *ngIf="activeTab === 'monitor' && isWrappedVisible && wrappedData as wrapped"
+  (click)="$event.stopPropagation()"
   aria-label="2026 Admin Claims Wrapped">
   <div class="wrapped-aurora" aria-hidden="true"></div>
   <div class="wrapped-orb wrapped-orb-1" aria-hidden="true"></div>
@@ -150,7 +202,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>
         </button>
       </div>
-      <button type="button" class="wrapped-icon-btn wrapped-dismiss-btn" (click)="dismissWrapped()" aria-label="Dismiss 2026 Admin Wrapped" title="Hide 2026 Admin Wrapped">
+      <button type="button" class="wrapped-icon-btn wrapped-dismiss-btn" (click)="closeWrappedModal()" aria-label="Close 2026 Admin Wrapped" title="Close 2026 Admin Wrapped">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
     </div>
@@ -389,6 +441,7 @@
     </div>
   </div>
 </section>
+</div>
 <section class="workspace-heading" *ngIf="activeTab !== 'game'"><div><span class="workspace-kicker">Control center</span><h1>{{ tabLabels[activeTab] }}<span class="heading-dot">.</span></h1><p>{{ tabDescriptions[activeTab] }}</p></div><div class="heading-actions" *ngIf="activeTab === 'monitor'"><button type="button" class="action-btn outline" (click)="setTab('prompt')"><svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01M9 7h6"/></svg>Prompt customer</button><button type="button" class="action-btn outline" (click)="setTab('users')"><svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6"/></svg>Manage users</button><button type="button" class="action-btn primary" (click)="setTab('transactions')">View transactions<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12h14m-5-5 5 5-5 5"/></svg></button></div></section>
 <section class="stats-bar top-operational-strip" *ngIf="activeTab === 'monitor'" aria-label="Live treasury and claimed deposits">
 <article class="stat-card payhero-card"

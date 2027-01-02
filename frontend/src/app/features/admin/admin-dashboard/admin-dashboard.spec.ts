@@ -1076,6 +1076,12 @@ describe('Admin dashboard live account management', () => {
     });
 
     expect(component.isWrappedVisible).toBe(true);
+    expect(component.wrappedModalOpen).toBe(false);
+    component.openWrappedModal();
+    expect(component.wrappedModalOpen).toBe(true);
+    component.closeWrappedModal();
+    expect(component.wrappedModalOpen).toBe(false);
+    component.openWrappedModal();
     expect(component.wrappedTopThree.length).toBe(2);
     expect(component.formatWrappedDate('2026-12-28')).toBe('Dec 28, 2026');
 

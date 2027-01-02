@@ -491,6 +491,10 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
 
   @HostListener('document:keydown.escape')
   public onEscapeKey(): void {
+    if (this.wrappedModalOpen) {
+      this.closeWrappedModal();
+      return;
+    }
     if (!this.pinBusy) this.closePinDialogs();
     this.mobileMenuOpen = false;
     this.cdr.markForCheck();
@@ -590,6 +594,7 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
   public wrappedData: AdminWrappedData | null = null;
   public wrappedLoading = false;
   public wrappedDismissed = false;
+  public wrappedModalOpen = false;
   public wrappedSlide: 0 | 1 | 2 = 0;
   public wrappedDailyTab: 'top' | 'recent' = 'top';
   public wrappedShowAllTable = false;
@@ -3603,6 +3608,7 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
     if (remaining <= maxTimeout) {
       this.wrappedExpiryTimer = setTimeout(() => {
         this.wrappedExpiryTimer = null;
+        this.wrappedModalOpen = false;
         if (this.wrappedData) {
           this.wrappedData = { ...this.wrappedData, active: false, remainingMs: 0 };
         }
@@ -3619,6 +3625,19 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
       if (!Number.isNaN(expiryMs) && Date.now() > expiryMs) return false;
     }
     return true;
+  }
+
+  public openWrappedModal(): void {
+    if (!this.isWrappedVisible) return;
+    this.wrappedModalOpen = true;
+    this.wrappedSlide = 0;
+    this.wrappedShowAllTable = false;
+    this.cdr.markForCheck();
+  }
+
+  public closeWrappedModal(): void {
+    this.wrappedModalOpen = false;
+    this.cdr.markForCheck();
   }
 
   public setWrappedSlide(index: 0 | 1 | 2): void {
@@ -3644,8 +3663,10 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
     this.cdr.markForCheck();
   }
 
-  public dismissWrapped(): void {
+  public dismissWrapped(event?: Event): void {
+    event?.stopPropagation();
     this.wrappedDismissed = true;
+    this.wrappedModalOpen = false;
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(this.wrappedDismissStorageKey, '1');
