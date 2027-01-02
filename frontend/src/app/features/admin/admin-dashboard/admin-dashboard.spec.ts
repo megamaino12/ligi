@@ -1098,16 +1098,14 @@ describe('Admin dashboard live account management', () => {
     component.setWrappedSlide(0);
     expect(component.wrappedShowAllTable).toBe(false);
 
-    // Automatically disappears once expiresAt passes
+    // Closing the modal leaves the colorful launcher tab visible during the 14-day window
+    component.closeWrappedModal();
+    expect(component.wrappedModalOpen).toBe(false);
+    expect(component.isWrappedVisible).toBe(true);
+
+    // Automatically disappears once the 14-day expiresAt window passes
     vi.advanceTimersByTime(60_100);
     expect(component.isWrappedVisible).toBe(false);
-
-    // Dismissal hides banner even if active
-    component.wrappedData = { ...(component.wrappedData as any), active: true, expiresAt: new Date(Date.now() + 60_000).toISOString() };
-    expect(component.isWrappedVisible).toBe(true);
-    component.dismissWrapped();
-    expect(component.isWrappedVisible).toBe(false);
-    expect(localStorage.getItem('admin_wrapped_2026_dismissed')).toBe('1');
-    localStorage.removeItem('admin_wrapped_2026_dismissed');
+    expect(component.wrappedModalOpen).toBe(false);
   });
 });

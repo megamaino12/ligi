@@ -1206,10 +1206,8 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
     this.fetchSupportTickets(true);
     this.leaderboardSelectedDate = this.getLeaderboardTodayString();
     this.fetchAdminLeaderboard();
-    this.loadWrappedDismissedState();
-    if (!this.wrappedDismissed) {
-      this.fetchAdminWrapped();
-    }
+    this.clearLegacyWrappedDismissState();
+    this.fetchAdminWrapped();
     this.leaderboardPollTimer = setInterval(() => {
       if (!this.destroyed && this.activeTab === 'monitor' && (typeof document === 'undefined' || !document.hidden)) {
         this.fetchAdminLeaderboard();
@@ -3550,12 +3548,14 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
   }
 
   // 2026 Admin Wrapped Methods
-  private loadWrappedDismissedState(): void {
+  private clearLegacyWrappedDismissState(): void {
+    this.wrappedDismissed = false;
     try {
-      this.wrappedDismissed = typeof localStorage !== 'undefined'
-        && localStorage.getItem(this.wrappedDismissStorageKey) === '1';
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(this.wrappedDismissStorageKey);
+      }
     } catch {
-      this.wrappedDismissed = false;
+      // Ignore storage errors
     }
   }
 
@@ -3618,7 +3618,7 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
   }
 
   public get isWrappedVisible(): boolean {
-    if (this.wrappedDismissed || !this.wrappedData || !this.wrappedData.active) return false;
+    if (!this.wrappedData || !this.wrappedData.active) return false;
     if ((this.wrappedData.totalClaims ?? 0) <= 0) return false;
     if (this.wrappedData.expiresAt) {
       const expiryMs = new Date(this.wrappedData.expiresAt).getTime();
